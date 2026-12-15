@@ -116,6 +116,7 @@ export class JourneyScene extends Phaser.Scene {
   // ------------------------------------------------------------ winding felt road (A-011 texture bent along a spline)
   private road: Phaser.Math.Vector2[] = [];
   private nodeIdx: number[] = [];
+  private depthF: (y: number) => number = () => 1;
   private drawPath() {
     const N = this.nodes, W0 = 72 * DPR; // full road width incl. grass bank + rim (near / bottom of screen)
     // extend the curve a little past the first and last stops
@@ -131,6 +132,7 @@ export class JourneyScene extends Phaser.Scene {
     // depth: in portrait the road narrows towards the top of the SCREEN (far away), live as you scroll
     const cam = this.cameras.main;
     const F = (y: number) => this.portrait ? 0.5 + 0.5 * Phaser.Math.Clamp((y - cam.scrollY) / cam.height, 0, 1) : 1;
+    this.depthF = F;
 
     // one baked strip: grass bank, felt rim, cobbles (A-011) with an inner shadow on the far edge, a lit lip + stitches on the near edge
     const key = 'road_strip';
@@ -315,21 +317,38 @@ export class JourneyScene extends Phaser.Scene {
       const s = this.add.star(z.x - Math.sign(z.scaleX) * 18 * DPR, z.y - 14 * DPR, 4, 2 * DPR, 6 * DPR, PALE.butter).setDepth(5);
       this.tweens.add({ targets: s, alpha: 0, scale: 0.3, y: s.y - 12 * DPR, duration: 600, onComplete: () => s.destroy() });
     } });
+    // portrait: 3/4 felt run (A-012) — back view going up the road, front view coming down; shrinks with distance
+    const p34 = this.portrait && this.textures.exists('zrun34');
+    const goingUp = to >= from;
+    let faceR = true;
+    if (p34) z.setTexture('zrun34', goingUp ? 0 : 4).setOrigin(0.5, 0.94);
     const onUpdate = (_: number, dtMs: number) => {
       if (idx >= pts.length - 1) return;
       carry += speed * dtMs / 1000;
+      let dx = 0;
       while (idx < pts.length - 1) {
         const a = pts[idx], b = pts[idx + 1], d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-        if (carry < d) { const k = carry / d; z.x = a.x + (b.x - a.x) * k; z.y = a.y + (b.y - a.y) * k; if (Math.abs(b.x - a.x) > 0.2) z.setScale((b.x >= a.x ? 1 : -1) * K, K); break; }
+        if (carry < d) { const k = carry / d; z.x = a.x + (b.x - a.x) * k; z.y = a.y + (b.y - a.y) * k; dx = (b.x - a.x) / d; break; }
         carry -= d; idx++;
       }
       clock += dtMs;
-      z.setFrame('z_n_run_' + (Math.floor(clock / 55) % RUN_FRAMES));
+      if (p34) {
+        if (dx > 0.25) faceR = true; else if (dx < -0.25) faceR = false;
+        const f = this.depthF(z.y), sc = (74 * DPR / 200) * (0.6 + 0.4 * f) / 0.95 * 0.95;
+        z.setFrame((goingUp ? 0 : 4) + (Math.floor(clock / 95) % 4));
+        // back frames face right, front frames face left
+        z.setFlipX(goingUp ? !faceR : faceR).setScale(sc);
+        z.y -= Math.abs(Math.sin(clock / 95 * Math.PI / 2)) * 3 * DPR * f;
+      } else {
+        if (Math.abs(dx) > 0.05) z.setScale((dx >= 0 ? 1 : -1) * K, K);
+        z.setFrame('z_n_run_' + (Math.floor(clock / 55) % RUN_FRAMES));
+      }
       if (idx >= pts.length - 1) {
         this.events.off('update', onUpdate);
         trail.remove();
         const end = pts[pts.length - 1];
         sfx('jump');
+        if (p34) z.setFlipX(false).setTexture('art', 'z_n_jump_0').setScale(K);
         z.setFrame('z_n_jump_0');
         this.tweens.addCounter({ from: 0, to: 1, duration: 420, ease: 'Sine.inOut', onUpdate: (tw) => {
           const q = tw.getValue() ?? 0; z.x = end.x; z.y = end.y - this.R * 0.35 * q - Math.sin(Math.PI * q) * 30 * DPR;
