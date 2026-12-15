@@ -204,6 +204,8 @@ export class GameScene extends Phaser.Scene {
     if (kind === 'clear') {
       Save.data.unlocked = Math.max(Save.data.unlocked, n + 1);
       Save.data.levelBest[n] = Math.max(Save.data.levelBest[n] || 0, S.score);
+      // paw-stars on the Journey map = paws left at the flag (best kept)
+      Save.data.levelStars[n] = Math.max(Save.data.levelStars[n] || 0, Math.max(1, S.P.paws));
     }
     if (S.score > Save.data.best) Save.data.best = S.score;
     Save.write();
