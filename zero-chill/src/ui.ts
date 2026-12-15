@@ -47,3 +47,11 @@ export function paperBackdrop(scene: Phaser.Scene, w: number, h: number, base = 
   }
   return g;
 }
+
+/** Approved pastel felt diorama (A-008 wide / A-009 tall), cover-fitted, anchored to the bottom so the ground ledge stays visible. */
+export function dioramaBackdrop(scene: Phaser.Scene, w: number, h: number) {
+  const key = h > w ? 'bg_tall' : 'bg_wide';
+  const img = scene.add.image(w / 2, h, key).setOrigin(0.5, 1);
+  img.setScale(Math.max(w / img.width, h / img.height));
+  return img;
+}

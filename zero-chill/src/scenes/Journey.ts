@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { DPR } from '../layout';
 import { Save } from '../core/save';
-import { button, paperBackdrop, text, outlined, C } from '../ui';
+import { button, dioramaBackdrop, text, outlined, C } from '../ui';
 import { PANT_FRAMES } from '../art/atlas';
 import { ART_SCALE } from '../art/atlas';
 
@@ -10,7 +10,8 @@ export class JourneyScene extends Phaser.Scene {
   constructor() { super('Journey'); }
   create() {
     const { width: w, height: h } = this.scale;
-    paperBackdrop(this, w, h, 0xd8ecdf, 0xcbe4d4);
+    dioramaBackdrop(this, w, h);
+    this.add.rectangle(0, 0, w, h, 0xffffff, 0.18).setOrigin(0);
     outlined(this, w / 2, 40 * DPR, "Zeemo's Journey", 30);
     button(this, 44 * DPR, 40 * DPR, 52, 44, '<', () => this.scene.start('Home'), C.paper);
     const labels = ['Living Room Patrol', 'Sofa Summit', 'Midnight Snack Run', 'Endless Patrol'];
