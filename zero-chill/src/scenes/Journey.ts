@@ -9,7 +9,7 @@ import { PANT_FRAMES, RUN_FRAMES, ART_SCALE } from '../art/atlas';
 // Journey map (ideas #19 + #25 + Ritu's 15 Dec notes): the landing hub.
 // - Stage 1 = Living Room, levels 1-30, numbers only (no names)
 // - Felt cookie markers (A-010): dough = locked, whole = current, bitten = done; up to 3 paws under done ones
-// - Diagonal zig-zag path; Zeemo RUNS along it to a newly opened level, then hops onto the cookie
+// - Winding felt-cobble road (A-011) sunk into the ground; Zeemo RUNS along it to a newly opened level, then hops onto the cookie
 // - Depth: diorama back (slow) / path + cookies / felt bushes in front (fast)
 // - Motion: drifting clouds, butterflies, swaying flowers, floating seeds, sparkle trail
 
@@ -99,42 +99,96 @@ export class JourneyScene extends Phaser.Scene {
     const out: Node[] = [];
     const total = STAGE_LEVELS + 1; // + the next-room door
     for (let i = 0; i < total; i++) {
-      const even = i % 2 === 0;
+      const s = Math.sin(i * 0.85 + 0.4);
       if (this.portrait) {
-        // zig-zag climbing upward: each leg is a diagonal (level 1 at the bottom)
-        const gap = 118 * DPR, top = h * 0.36;
-        out.push({ x: w * (even ? 0.3 : 0.7), y: top + (total - 1 - i) * gap, n: i + 1 });
+        // a winding road climbing upward (level 1 at the bottom)
+        const gap = 112 * DPR, top = h * 0.36;
+        out.push({ x: w * (0.5 + 0.27 * s), y: top + (total - 1 - i) * gap, n: i + 1 });
       } else {
-        const gap = 132 * DPR;
-        out.push({ x: w * 0.2 + i * gap, y: h * (even ? 0.66 : 0.4), n: i + 1 });
+        const gap = 140 * DPR;
+        out.push({ x: w * 0.2 + i * gap, y: h * (0.56 + 0.15 * s), n: i + 1 });
       }
     }
     out[out.length - 1].door = true;
     return out;
   }
 
-  // ------------------------------------------------------------ path
+  // ------------------------------------------------------------ winding felt road (A-011 texture bent along a spline)
+  private road: Phaser.Math.Vector2[] = [];
+  private nodeIdx: number[] = [];
   private drawPath() {
-    const g = this.add.graphics().setDepth(1);
-    const N = this.nodes;
-    const seg = (width: number, color: number, alpha = 1) => {
-      g.lineStyle(width, color, alpha);
-      for (let i = 1; i < N.length; i++) g.lineBetween(N[i - 1].x, N[i - 1].y, N[i].x, N[i].y);
-      g.fillStyle(color, alpha); N.forEach((n) => g.fillCircle(n.x, n.y, width / 2));
-    };
-    seg(30 * DPR, 0x0a0f2a, 0.1);
-    seg(26 * DPR, 0xe9cfa8);
-    seg(18 * DPR, PALE.cream);
-    for (let i = 1; i < N.length; i++) {
-      const a = N[i - 1], b = N[i], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), nx = -dy / d, ny = dx / d;
-      const steps = Math.floor(d / (10 * DPR));
-      g.lineStyle(1.8 * DPR, 0xd9b98c, 1);
-      for (let s = 1; s < steps - 1; s += 2) {
-        const p = s / steps, q = (s + 0.55) / steps;
-        for (const side of [-1, 1]) g.lineBetween(a.x + dx * p + nx * 6 * DPR * side, a.y + dy * p + ny * 6 * DPR * side, a.x + dx * q + nx * 6 * DPR * side, a.y + dy * q + ny * 6 * DPR * side);
+    const N = this.nodes, W = 60 * DPR;
+    // extend the curve a little past the first and last stops
+    const first = N[0], second = N[1], last = N[N.length - 1], prev = N[N.length - 2];
+    const ctrl = [new Phaser.Math.Vector2(first.x - (second.x - first.x) * 0.6, first.y - (second.y - first.y) * 0.6), ...N.map((n) => new Phaser.Math.Vector2(n.x, n.y)), new Phaser.Math.Vector2(last.x + (last.x - prev.x) * 0.4, last.y + (last.y - prev.y) * 0.4)];
+    const spline = new Phaser.Curves.Spline(ctrl);
+    const len = spline.getLength();
+    const step = 6 * DPR;
+    const pts = spline.getSpacedPoints(Math.ceil(len / step));
+    this.road = pts;
+    this.nodeIdx = N.map((n) => { let best = 0, bd = Infinity; pts.forEach((p, i) => { const d = (p.x - n.x) ** 2 + (p.y - n.y) ** 2; if (d < bd) { bd = d; best = i; } }); return best; });
+    const normal = (i: number) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1; return { x: -dy / d, y: dx / d }; };
+    const poly = (g: Phaser.GameObjects.Graphics, width: number, oy = 0) => { g.lineStyle(width, 0, 1); g.beginPath(); g.moveTo(pts[0].x, pts[0].y + oy); for (const p of pts) g.lineTo(p.x, p.y + oy); g.strokePath(); };
+
+    // under the road: soft ground shadow, a darker grass bank on the far side, and the felt rim
+    const under = this.add.graphics().setDepth(1);
+    const band = (width: number, color: number, alpha: number, oy: number) => { under.lineStyle(width, color, alpha); under.beginPath(); under.moveTo(pts[0].x, pts[0].y + oy); for (const p of pts) under.lineTo(p.x, p.y + oy); under.strokePath(); pts.forEach((p, i) => { if (i % 3 === 0) { under.fillStyle(color, alpha); under.fillCircle(p.x, p.y + oy, width / 2); } }); };
+    band(W + 20 * DPR, 0x3c5a3a, 0.16, 7 * DPR);
+    band(W + 12 * DPR, 0x86b98f, 1, -3 * DPR);
+    band(W + 8 * DPR, 0xc9936c, 1, 1 * DPR);
+    void poly;
+
+    // the felt cobble texture, made at road width and repeated along the curve
+    const key = 'road_tex_' + Math.round(W);
+    if (!this.textures.exists(key)) {
+      const src = this.textures.get('road_felt').getSourceImage() as HTMLImageElement;
+      const th = Math.round(W), tw = Math.round(src.width * th / src.height);
+      const ct = this.textures.createCanvas(key, tw, th)!;
+      ct.context.drawImage(src, 0, 0, tw, th); ct.refresh();
+    }
+    const tex = this.textures.get(key).getSourceImage() as HTMLCanvasElement;
+    const tileLen = tex.width;
+    const per = Math.max(2, Math.round(tileLen / step));
+    for (let s = 0; s < pts.length - 1; s += per) {
+      const chunk = pts.slice(s, Math.min(pts.length, s + per + 1)).map((p) => ({ x: p.x, y: p.y }));
+      if (chunk.length < 2) break;
+      this.add.rope(0, 0, key, undefined, chunk, true).setDepth(1.5);
+    }
+
+    // over the road: inner shadow along the far edge + a light felt lip and stitches on the near edge
+    const over = this.add.graphics().setDepth(1.6);
+    for (let i = 1; i < pts.length; i++) {
+      const nA = normal(i - 1), nB = normal(i);
+      const up = nA.y < 0 ? 1 : -1; // pick the side that faces "away" (up the screen)
+      const a = pts[i - 1], b = pts[i], hw = W / 2;
+      over.lineStyle(7 * DPR, 0x5a3a24, 0.22);
+      over.lineBetween(a.x + nA.x * up * (hw - 3 * DPR), a.y + nA.y * up * (hw - 3 * DPR), b.x + nB.x * up * (hw - 3 * DPR), b.y + nB.y * up * (hw - 3 * DPR));
+      over.lineStyle(3 * DPR, 0xfff3df, 0.9);
+      over.lineBetween(a.x - nA.x * up * (hw - 1 * DPR), a.y - nA.y * up * (hw - 1 * DPR), b.x - nB.x * up * (hw - 1 * DPR), b.y - nB.y * up * (hw - 1 * DPR));
+      if (i % 3 === 0) { over.lineStyle(1.6 * DPR, 0xd9b98c, 1); over.lineBetween(a.x - nA.x * up * (hw - 6 * DPR), a.y - nA.y * up * (hw - 6 * DPR), b.x - nB.x * up * (hw - 6 * DPR), b.y - nB.y * up * (hw - 6 * DPR)); }
+    }
+
+    // grass tufts, pebbles and tiny flowers overlapping both edges so the road sits IN the ground
+    const tufts = this.add.graphics().setDepth(2);
+    for (let i = 4; i < pts.length - 2; i += 7) {
+      const p = pts[i], nm = normal(i);
+      for (const side of [-1, 1]) {
+        const jitter = ((i * 37 + (side > 0 ? 11 : 0)) % 17) / 17;
+        const ex = p.x + nm.x * side * (W / 2 + 1 * DPR), ey = p.y + nm.y * side * (W / 2 + 1 * DPR);
+        if (jitter < 0.55) {
+          const col = jitter < 0.3 ? PALE.mintDk : PALE.mint;
+          tufts.fillStyle(col, 1);
+          for (let k = -1; k <= 1; k++) tufts.fillTriangle(ex + k * 5 * DPR - 3 * DPR, ey + 3 * DPR, ex + k * 5 * DPR + 3 * DPR, ey + 3 * DPR, ex + k * 4 * DPR + (k * 1.5) * DPR, ey - (8 + (k === 0 ? 4 : 0)) * DPR);
+        } else if (jitter < 0.75) {
+          tufts.fillStyle(0x0a0f2a, 0.12); tufts.fillEllipse(ex + 1 * DPR, ey + 2.5 * DPR, 11 * DPR, 5 * DPR);
+          tufts.fillStyle(0xe8dccb, 1); tufts.fillEllipse(ex, ey, 10 * DPR, 7 * DPR);
+          tufts.fillStyle(0xfffaf0, 0.7); tufts.fillEllipse(ex - 1.5 * DPR, ey - 1.5 * DPR, 4 * DPR, 2.5 * DPR);
+        } else if (jitter < 0.85) {
+          tufts.fillStyle(jitter < 0.8 ? PALE.peach : 0xffffff, 1);
+          for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; tufts.fillCircle(ex + Math.cos(a) * 3.5 * DPR, ey - 3 * DPR + Math.sin(a) * 3.5 * DPR, 3 * DPR); }
+          tufts.fillStyle(PALE.butter, 1); tufts.fillCircle(ex, ey - 3 * DPR, 2.4 * DPR);
+        }
       }
-      const ang = Math.atan2(dy, dx) + Math.PI / 2;
-      for (const p of [0.4, 0.6]) this.add.image(a.x + dx * p, a.y + dy * p, 'art', 'paw_white').setScale(0.38 * DPR / ART_SCALE).setRotation(ang).setTint(0xe2c6a0).setDepth(1);
     }
   }
 
@@ -220,39 +274,38 @@ export class JourneyScene extends Phaser.Scene {
     return c;
   }
 
-  // ------------------------------------------------------------ Zeemo run
+  // ------------------------------------------------------------ Zeemo run (follows the winding road)
   private runTo(z: Phaser.GameObjects.Sprite, from: number, to: number) {
     this.running = true;
     const cam = this.cameras.main;
     cam.startFollow(z, true, 0.08, 0.08);
     const speed = 150 * DPR; // slow, readable run
-    const pts: { x: number; y: number }[] = [];
-    for (let k = from; k <= to; k++) pts.push({ x: this.nodes[k - 1].x, y: this.nodes[k - 1].y });
-    z.setPosition(pts[0].x, pts[0].y);
-    let leg = 0, p = 0, clock = 0;
+    const pts = this.road.slice(this.nodeIdx[from - 1], this.nodeIdx[to - 1] + 1);
     const K = 1.05 * DPR / ART_SCALE;
+    z.setPosition(pts[0].x, pts[0].y);
+    let idx = 0, carry = 0, clock = 0;
     const trail = this.time.addEvent({ delay: 90, loop: true, callback: () => {
       const s = this.add.star(z.x - Math.sign(z.scaleX) * 18 * DPR, z.y - 14 * DPR, 4, 2 * DPR, 6 * DPR, PALE.butter).setDepth(5);
       this.tweens.add({ targets: s, alpha: 0, scale: 0.3, y: s.y - 12 * DPR, duration: 600, onComplete: () => s.destroy() });
     } });
     const onUpdate = (_: number, dtMs: number) => {
-      if (leg >= pts.length - 1) return;
-      const a = pts[leg], b = pts[leg + 1], d = Math.hypot(b.x - a.x, b.y - a.y);
-      p += (speed * dtMs / 1000) / d;
-      const k = Math.min(1, p);
-      z.x = a.x + (b.x - a.x) * k; z.y = a.y + (b.y - a.y) * k;
-      z.setScale((b.x >= a.x ? 1 : -1) * K, K);
+      if (idx >= pts.length - 1) return;
+      carry += speed * dtMs / 1000;
+      while (idx < pts.length - 1) {
+        const a = pts[idx], b = pts[idx + 1], d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        if (carry < d) { const k = carry / d; z.x = a.x + (b.x - a.x) * k; z.y = a.y + (b.y - a.y) * k; if (Math.abs(b.x - a.x) > 0.2) z.setScale((b.x >= a.x ? 1 : -1) * K, K); break; }
+        carry -= d; idx++;
+      }
       clock += dtMs;
       z.setFrame('z_n_run_' + (Math.floor(clock / 55) % RUN_FRAMES));
-      if (k >= 1) { leg++; p = 0; }
-      if (leg >= pts.length - 1) {
+      if (idx >= pts.length - 1) {
         this.events.off('update', onUpdate);
         trail.remove();
         const end = pts[pts.length - 1];
         sfx('jump');
         z.setFrame('z_n_jump_0');
         this.tweens.addCounter({ from: 0, to: 1, duration: 420, ease: 'Sine.inOut', onUpdate: (tw) => {
-          const q = tw.getValue() ?? 0; z.y = end.y - this.R * 0.35 * q - Math.sin(Math.PI * q) * 30 * DPR;
+          const q = tw.getValue() ?? 0; z.x = end.x; z.y = end.y - this.R * 0.35 * q - Math.sin(Math.PI * q) * 30 * DPR;
         }, onComplete: () => {
           z.setScale(K); this.running = false; cam.stopFollow();
           this.celebrate(this.nodes[to - 1]);
