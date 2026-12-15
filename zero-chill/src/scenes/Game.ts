@@ -1,0 +1,273 @@
+import Phaser from 'phaser';
+import { T, ROWS, WORLD_H, FLOOR_Y, TUNE, clamp, hash } from '../core/tune';
+import { Sim, Input } from '../core/sim';
+import { MUTATOR_TEXT } from '../core/level';
+import { Save } from '../core/save';
+import { computeLayout, Layout } from '../layout';
+import { ART_SCALE, RUN_FRAMES, CAPE_FRAMES, PANT_FRAMES, FLAG_FRAMES, PROP_SCALE } from '../art/atlas';
+import { PALS } from '../art/draw';
+import { sfx, unlockAudio } from '../audio/sfx';
+import { FONT } from '../ui';
+
+const K = 1 / ART_SCALE;
+const hex = (s: string) => parseInt(s.slice(1), 16);
+type Burst = { s: Phaser.GameObjects.Image; t: number; x: number; y: number };
+type Particle = { x: number; y: number; vx: number; vy: number; life: number; max: number; color: number; r: number };
+
+export class GameScene extends Phaser.Scene {
+  sim!: Sim; lay!: Layout; level = 1;
+  cam = 0; time0 = 0; paused = false; ended: null | 'clear' | 'over' = null;
+  input0: Input = { left: false, right: false, jump: false, bark: false, jumpPressed: false, barkPressed: false };
+  touch = { left: false, right: false, jump: false, bark: false };
+  private player!: Phaser.GameObjects.Sprite;
+  private enemySprites: Phaser.GameObjects.Sprite[] = [];
+  private zzz: Phaser.GameObjects.Text[] = [];
+  private treatSprites: Phaser.GameObjects.Image[] = [];
+  private pickupSprites: Phaser.GameObjects.Image[] = [];
+  private flag?: Phaser.GameObjects.Sprite;
+  private stripes!: Phaser.GameObjects.TileSprite;
+  private fx!: Phaser.GameObjects.Graphics;
+  private tint?: Phaser.GameObjects.Rectangle;
+  private bursts: Burst[] = [];
+  private particles: Particle[] = [];
+  private rings: { x: number; y: number; t: number }[] = [];
+  private floats: { o: Phaser.GameObjects.Text; life: number }[] = [];
+  private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+
+  constructor() { super('Game'); }
+  init(data: { level?: number }) { this.level = data.level ?? 1; }
+
+  create() {
+    this.sim = new Sim(this.level);
+    this.cam = 0; this.time0 = 0; this.paused = false; this.ended = null;
+    this.tint = undefined; this.flag = undefined;
+    this.bursts = []; this.particles = []; this.rings = []; this.floats = []; this.enemySprites = []; this.treatSprites = []; this.pickupSprites = []; this.zzz = [];
+    const L = this.sim.L, pal = PALS[L.pal];
+    this.cameras.main.setBackgroundColor(pal.wall);
+    this.applyLayout();
+
+    // far: wallpaper stripes (parallax 0.2)
+    const sg = this.make.graphics({}, false); sg.fillStyle(hex(pal.stripe), 1); sg.fillRect(0, 0, 26, 8); sg.generateTexture('stripe_' + L.pal, 64, 8); sg.destroy();
+    this.stripes = this.add.tileSprite(0, 0, 4000, FLOOR_Y, 'stripe_' + L.pal).setOrigin(0, 0).setScrollFactor(0, 1);
+    // mid: room props (parallax 0.5), seeded per slot like the prototype
+    const slot = 380, kMax = Math.ceil((L.width * 0.5 + 3000) / slot);
+    for (let k = -1; k <= kMax; k++) {
+      const h = hash(k + L.n * 31);
+      const kind = h < 0.3 ? 'window' : h < 0.55 ? 'frame' : h < 0.8 ? 'sofa' : 'shelf';
+      const key = kind === 'frame' || kind === 'shelf' ? `prop_${kind}_day` : `prop_${kind}_${L.pal}`;
+      this.add.image(k * slot + 40, 0, 'art', key).setScrollFactor(0.5, 1).setAlpha(0.55).setScale(1 / PROP_SCALE);
+    }
+    this.drawTiles();
+    // flag, treats, pickups
+    if (L.flag) this.flag = this.add.sprite(L.flag.x, FLOOR_Y, 'art', 'flag_0').setScale(K);
+    this.treatSprites = L.treats.map(t => this.add.image(t.x, t.y, 'art', 'treat').setScale(K).setRotation(-0.3));
+    this.pickupSprites = L.pickups.map(p => this.add.image(p.x, p.y, 'art', p.type === 'cape' ? 'cape' : 'treat_big').setScale(K));
+    // enemies
+    for (const e of L.enemies) {
+      const s = this.add.sprite(0, 0, 'art', e.type === 'pigeon' ? 'pigeon_fly_0' : e.type === 'broccoli' ? 'broc_ground' : 'vac_on_0').setScale(K);
+      this.enemySprites.push(s);
+      this.zzz.push(this.add.text(0, 0, 'z Z', { fontFamily: FONT, fontSize: '16px', fontStyle: '700', color: '#5b5fa8' }).setVisible(false));
+    }
+    this.fx = this.add.graphics();
+    this.player = this.add.sprite(0, 0, 'art', 'z_n_stand_0').setScale(K);
+    this.fx.setDepth(5); this.player.setDepth(6);
+    if (pal.tint) {
+      const m = /rgba\((\d+),(\d+),(\d+),([\d.]+)\)/.exec(pal.tint)!;
+      this.tint = this.add.rectangle(0, 0, 10, 10, (+m[1] << 16) | (+m[2] << 8) | +m[3], +m[4]).setOrigin(0).setScrollFactor(0).setDepth(20);
+    }
+
+    const kb = this.input.keyboard!;
+    this.keys = kb.addKeys('LEFT,RIGHT,UP,SPACE,A,D,W,Z,X,B,SHIFT,ESC,P,ENTER,M') as any;
+    kb.on('keydown', () => unlockAudio());
+    kb.on('keydown-ESC', () => this.togglePause());
+    kb.on('keydown-P', () => this.togglePause());
+    kb.on('keydown-M', () => { Save.data.muted = !Save.data.muted; Save.write(); });
+    this.input.on('pointerdown', () => unlockAudio());
+
+    this.scale.on('resize', this.applyLayout, this);
+    this.events.once('shutdown', () => this.scale.off('resize', this.applyLayout, this));
+    this.scene.launch('Hud', { banner: { title: 'Level ' + L.n + ' · ' + L.name, sub: MUTATOR_TEXT[L.mutator] } });
+    this.scene.bringToTop('Hud');
+    (window as any).__zeemo.scene = this;
+  }
+
+  applyLayout() {
+    this.lay = computeLayout(this.scale.width, this.scale.height);
+    const c = this.cameras.main;
+    c.setSize(this.scale.width, this.scale.height);
+    c.setOrigin(0, 0); c.setZoom(this.lay.zoom);
+    c.scrollY = this.lay.viewTop;
+    if (this.tint) this.tint.setSize(this.scale.width / this.lay.zoom + 4, this.scale.height / this.lay.zoom + 4);
+  }
+
+  private drawTiles() {
+    const L = this.sim.L, pal = PALS[L.pal];
+    const g = this.add.graphics();
+    for (let c = 0; c < L.cols; c++) {
+      const x = c * T;
+      if (L.tiles[10][c] === '.') { // Shadow Realm gap
+        g.fillGradientStyle(0x3a2a55, 0x3a2a55, 0x140d22, 0x140d22, 1); g.fillRect(x, FLOOR_Y, T + 0.5, WORLD_H - FLOOR_Y);
+        g.fillStyle(0x140d22, 1); g.fillRect(x, WORLD_H, T + 0.5, 240);
+        if (hash(c * 3.3) < 0.35) { g.fillStyle(0xffe46b, 1); g.fillCircle(x + 18, FLOOR_Y + 50, 2.5); g.fillCircle(x + 28, FLOOR_Y + 50, 2.5); }
+      }
+      if (L.tiles[11][c] === '#') { g.fillStyle(hex(pal.under), 1); g.fillRect(x, WORLD_H, T + 0.5, 240); }
+      for (let r = 0; r < ROWS; r++) {
+        const t = L.tiles[r][c], y = r * T;
+        if (t === '#') {
+          const top = r === 0 || L.tiles[r - 1][c] !== '#';
+          g.fillStyle(hex(top ? pal.floor : pal.under), 1); g.fillRect(x, y, T + 0.5, T + 0.5);
+          g.fillStyle(hex(pal.grout), 1); g.fillRect(x + T - 2, y, 2, T);
+          if (top) {
+            g.fillStyle(0xfffaf0, 1); g.fillRect(x, y, T + 0.5, 4);
+            g.fillStyle(0x3c1e14, 0.12); g.fillRect(x, y + 4, T + 0.5, 3);
+            if (L.mutator === 'slippery') { g.fillStyle(0xffffff, 0.55); g.fillRect(x + 8, y + 14, 18, 3); g.fillRect(x + 22, y + 22, 10, 2); }
+          }
+        } else if (t === '=') this.add.image(x, y, 'art', 'prop_cushion_' + L.pal).setScale(K);
+      }
+    }
+  }
+
+  togglePause() { if (this.ended) return; this.paused = !this.paused; this.events.emit('pause-changed', this.paused); }
+
+  private readInput() {
+    const k = this.keys, t = { left: false, right: false, jump: false, bark: false };
+    if (!this.paused && !this.ended) {
+      for (const p of this.input.manager.pointers) {
+        if (!p.isDown) continue;
+        for (const b of this.lay.buttons) if (Math.hypot(p.x - b.x, p.y - b.y) < b.r * 1.3) t[b.id] = true;
+      }
+    }
+    this.touch = { ...t };
+    if (k.LEFT.isDown || k.A.isDown) t.left = true;
+    if (k.RIGHT.isDown || k.D.isDown) t.right = true;
+    if (k.SPACE.isDown || k.UP.isDown || k.W.isDown || k.Z.isDown) t.jump = true;
+    if (k.X.isDown || k.B.isDown || k.SHIFT.isDown) t.bark = true;
+    const i = this.input0;
+    i.jumpPressed = t.jump && !i.jump; i.barkPressed = t.bark && !i.bark;
+    Object.assign(i, t);
+  }
+
+  update(_: number, deltaMs: number) {
+    const dt = Math.min(1 / 30, deltaMs / 1000);
+    this.time0 += dt;
+    this.readInput();
+    const S = this.sim, L = S.L, P = S.P, lay = this.lay;
+    if (!this.paused && !this.ended) {
+      S.update(dt, this.input0, this.cam, lay.viewW);
+      for (const e of S.events) this.handle(e);
+      S.events.length = 0;
+      const target = P.x + P.w / 2 - lay.viewW * 0.4 + P.facing * 40;
+      this.cam += (target - this.cam) * Math.min(1, dt * 5);
+      this.cam = clamp(this.cam, 0, Math.max(0, L.width - lay.viewW));
+    }
+    const c = this.cameras.main;
+    c.scrollX = this.cam; c.scrollY = lay.viewTop;
+    this.stripes.tilePositionX = this.cam * 0.2; this.stripes.width = lay.viewW + 80;
+    this.render(dt);
+  }
+
+  private handle(e: any) {
+    const S = this.sim;
+    switch (e.k) {
+      case 'sfx': sfx(e.name); break;
+      case 'burst': this.burst(e.x, e.y, e.text); break;
+      case 'puff': this.puff(e.x, e.y, hex(e.color), e.n, e.sp); break;
+      case 'ring': this.rings.push({ x: e.x, y: e.y, t: 0 }); break;
+      case 'float': { const o = this.add.text(e.x, e.y, e.text, { fontFamily: FONT, fontSize: '15px', fontStyle: '700', color: '#b8741a' }).setOrigin(0.5).setDepth(8); this.floats.push({ o, life: 0.5 }); break; }
+      case 'treat': { const i = this.treatSprites.findIndex(s => s.x === e.x && Math.abs((s.getData('y0') ?? s.y) - e.y) < 1); if (i >= 0) { this.treatSprites[i].destroy(); this.treatSprites.splice(i, 1); } this.puff(e.x, e.y, 0xffd23f, 4, 80); break; }
+      case 'pickup': { const s = this.pickupSprites.splice(e.i, 1)[0]; s?.destroy(); break; }
+      case 'respawn': this.cam = clamp(S.P.x - this.lay.viewW * 0.35, 0, Math.max(0, S.L.width - this.lay.viewW)); break;
+      case 'clear': this.finish('clear'); break;
+      case 'over': this.finish('over'); break;
+    }
+  }
+
+  private finish(kind: 'clear' | 'over') {
+    this.ended = kind; const S = this.sim, n = S.L.n;
+    sfx(kind);
+    if (kind === 'clear') {
+      Save.data.unlocked = Math.max(Save.data.unlocked, n + 1);
+      Save.data.levelBest[n] = Math.max(Save.data.levelBest[n] || 0, S.score);
+    }
+    if (S.score > Save.data.best) Save.data.best = S.score;
+    Save.write();
+    this.events.emit('ended', kind, S.score);
+  }
+
+  private burst(x: number, y: number, text: string) {
+    if (!this.textures.get('art').has('burst_' + text)) return;
+    const s = this.add.image(x, y, 'art', 'burst_' + text).setDepth(9).setRotation(-0.08);
+    this.bursts.push({ s, t: 0, x, y });
+  }
+  private puff(x: number, y: number, color: number, n: number, sp: number) {
+    for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, v = sp * (0.4 + Math.random() * 0.8); this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, life: 0.5 + Math.random() * 0.3, max: 0.8, color, r: 3 + Math.random() * 4 }); }
+  }
+
+  private render(dt: number) {
+    const S = this.sim, L = S.L, P = S.P, tm = this.time0, cam = this.cam, vw = this.lay.viewW;
+    const live = !this.paused;
+    // treats bob
+    for (const t of this.treatSprites) { if (t.getData('y0') === undefined) t.setData('y0', t.y); t.y = t.getData('y0') + Math.sin(tm * 4 + t.x) * 3; t.setVisible(t.x > cam - 60 && t.x < cam + vw + 60); }
+    this.pickupSprites.forEach((s, i) => { const p = L.pickups[i]; if (p) s.y = p.y + Math.sin(tm * (p.type === 'cape' ? 3 : 4) + (p.type === 'cape' ? 0 : p.x)) * (p.type === 'cape' ? 4 : 3); });
+    if (this.flag) this.flag.setFrame('flag_' + (Math.floor((tm * 5) / (Math.PI * 2) * FLAG_FRAMES) % FLAG_FRAMES));
+    // enemies
+    L.enemies.forEach((e, i) => {
+      const s = this.enemySprites[i], z = this.zzz[i];
+      const vis = !e.dead && e.x > cam - 140 && e.x < cam + vw + 140;
+      s.setVisible(vis); z.setVisible(false);
+      if (!vis) return;
+      s.setAlpha(e.slowT > 0 ? 0.85 : 1);
+      if (e.type === 'pigeon') {
+        if (e.state === 'dive') s.setFrame('pigeon_dive'); else s.setFrame('pigeon_fly_' + (Math.floor((e.t * 18) / (Math.PI * 2) * 4) % 4 + 4) % 4);
+        s.setPosition(e.x + e.w / 2, e.y + e.h / 2); s.setScale((e.face || 1) * K, K);
+      } else if (e.type === 'broccoli') {
+        s.setFrame(e.onGround ? 'broc_ground' : 'broc_air'); s.setPosition(e.x + e.w / 2, e.y + e.h); s.setScale(K);
+      } else {
+        const on = (e.offT ?? 0) <= 0;
+        s.setFrame(on ? 'vac_on_' + (Math.floor(tm * 12 / (Math.PI * 2) * 4) % 4) : 'vac_off');
+        s.setPosition(e.x + e.w / 2, e.y + e.h); s.setScale(((e.face || -1) === 1 ? -1 : 1) * K, K);
+        s.setRotation(on && e.chasing ? Math.sin(tm * 30) * 0.02 : 0);
+        if (!on) { z.setVisible(true); z.setPosition(e.x + e.w / 2 + 12, e.y - 22 - Math.sin(tm * 3) * 4); }
+      }
+    });
+    // player
+    const pose = S.pose();
+    const cp = P.cape ? 'c' : 'n';
+    let frame: string;
+    if (pose === 'idle') frame = 'z_idle_' + (Math.floor((tm * 9) / (Math.PI * 2) * PANT_FRAMES) % PANT_FRAMES);
+    else if (pose === 'run') frame = `z_${cp}_run_${Math.floor(((P.runT * 22) % (Math.PI * 2)) / (Math.PI * 2) * RUN_FRAMES) % RUN_FRAMES}`;
+    else { const p = pose === 'glide' && !P.cape ? 'fall' : pose; frame = `z_${cp}_${p}_${P.cape ? Math.floor(tm / 0.11) % CAPE_FRAMES : 0}`; }
+    this.player.setFrame(frame);
+    this.player.setPosition(P.x + P.w / 2, P.y + P.h);
+    this.player.setScale((pose === 'idle' ? 1 : P.facing) * K, K);
+    this.player.setVisible(!(P.inv > 0 && Math.floor(tm * 16) % 2 === 0));
+    // fx layer
+    const g = this.fx; g.clear();
+    if (P.onGround && this.player.visible) { g.fillStyle(0x3c1e14, 0.18); g.fillEllipse(P.x + P.w / 2, P.y + P.h, 40, 8); }
+    for (const e of L.enemies) if (e.slowT > 0 && !e.dead) {
+      const cx = e.x + e.w / 2, cy = e.y - 8; g.lineStyle(2, 0x3c8cf0, 0.85);
+      for (let i = 0; i < 3; i++) { const a = tm * 3 + i * 2.1; g.beginPath(); g.arc(cx + Math.cos(a) * 14, cy + Math.sin(a) * 4, 4, 0, Math.PI * 1.5); g.strokePath(); }
+    }
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i]; if (live) r.t += dt; const k = r.t / 0.45;
+      if (k >= 1) { this.rings.splice(i, 1); continue; }
+      g.lineStyle(6 * (1 - k) + 1, 0x2a7de1, 1 - k); g.strokeCircle(r.x, r.y, 20 + k * TUNE.barkRadius * 0.9);
+    }
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      if (live) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 600 * dt; }
+      if (p.life <= 0) { this.particles.splice(i, 1); continue; }
+      g.fillStyle(p.color, Math.max(0, p.life / p.max)); g.fillCircle(p.x, p.y, p.r);
+    }
+    for (let i = this.floats.length - 1; i >= 0; i--) {
+      const f = this.floats[i]; if (live) { f.life -= dt; f.o.y -= 80 * dt; }
+      f.o.setAlpha(Math.max(0, f.life / 0.5)); if (f.life <= 0) { f.o.destroy(); this.floats.splice(i, 1); }
+    }
+    for (let i = this.bursts.length - 1; i >= 0; i--) {
+      const b = this.bursts[i]; if (live) b.t += dt;
+      if (b.t > 0.8) { b.s.destroy(); this.bursts.splice(i, 1); continue; }
+      const p = Math.min(1, b.t / 0.12), a = b.t > 0.6 ? 1 - (b.t - 0.6) / 0.2 : 1, sc = 0.6 + 0.5 * p;
+      b.s.setScale(sc * K).setAlpha(Math.max(0, a)).setPosition(b.x, b.y - b.t * 20);
+    }
+  }
+}

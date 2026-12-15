@@ -1,0 +1,16 @@
+import Phaser from 'phaser';
+import { bakeAtlas } from '../art/atlas';
+
+export class BootScene extends Phaser.Scene {
+  constructor() { super('Boot'); }
+  preload() {
+    this.load.image('logo', '/shared/brand/logo-l2.webp');
+    this.load.image('zeemo', '/shared/characters/zeemo-a004.webp');
+    this.load.image('icon', '/shared/icons/icon-192.png');
+  }
+  create() {
+    const info = bakeAtlas(this);
+    (window as any).__zeemo.atlas = info;
+    this.scene.start('Home');
+  }
+}

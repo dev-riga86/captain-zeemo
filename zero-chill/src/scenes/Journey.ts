@@ -1,0 +1,49 @@
+import Phaser from 'phaser';
+import { DPR } from '../layout';
+import { Save } from '../core/save';
+import { button, paperBackdrop, text, outlined, C } from '../ui';
+import { PANT_FRAMES } from '../art/atlas';
+import { ART_SCALE } from '../art/atlas';
+
+// Placeholder journey path. The premium paper-diorama map (idea #19) replaces this later.
+export class JourneyScene extends Phaser.Scene {
+  constructor() { super('Journey'); }
+  create() {
+    const { width: w, height: h } = this.scale;
+    paperBackdrop(this, w, h, 0xd8ecdf, 0xcbe4d4);
+    outlined(this, w / 2, 40 * DPR, "Zeemo's Journey", 30);
+    button(this, 44 * DPR, 40 * DPR, 52, 44, '<', () => this.scene.start('Home'), C.paper);
+    const labels = ['Living Room Patrol', 'Sofa Summit', 'Midnight Snack Run', 'Endless Patrol'];
+    const N = 4, nodes: { x: number; y: number; n: number }[] = [];
+    for (let i = 0; i < N; i++) { const k = i / (N - 1); nodes.push({ x: w * (0.14 + k * 0.72), y: h * (0.6 + (i % 2 ? -0.2 : 0.05)), n: i + 1 }); }
+    const g = this.add.graphics();
+    g.fillStyle(0xffffff, 0.9);
+    for (let i = 0; i < N - 1; i++) {
+      const a = nodes[i], b = nodes[i + 1], d = Math.hypot(b.x - a.x, b.y - a.y), steps = Math.floor(d / (18 * DPR));
+      for (let s = 1; s < steps; s++) g.fillCircle(a.x + (b.x - a.x) * s / steps, a.y + (b.y - a.y) * s / steps, 4 * DPR);
+    }
+    for (const nd of nodes) {
+      const unlocked = nd.n <= Save.data.unlocked, r = 38 * DPR;
+      const c = this.add.graphics();
+      c.fillStyle(0x0a0f2a, 0.25); c.fillCircle(nd.x + 2 * DPR, nd.y + 5 * DPR, r);
+      c.fillStyle(C.paper, 1); c.fillCircle(nd.x, nd.y, r + 5 * DPR);
+      c.fillStyle(unlocked ? C.red : 0xa39aa8, 1); c.fillCircle(nd.x, nd.y, r);
+      if (unlocked) this.add.image(nd.x, nd.y - 8 * DPR, 'art', 'paw_white').setScale(1.2 * DPR / ART_SCALE);
+      text(this, nd.x, nd.y + (unlocked ? 18 : 0) * DPR, nd.n === 4 ? '∞' : String(nd.n), unlocked ? 16 : 26, '#ffffff');
+      outlined(this, nd.x, nd.y + r + 20 * DPR, (unlocked ? '' : 'Locked: ') + labels[nd.n - 1], 15, '#21473a', '#ffffff');
+      const best = Save.data.levelBest[nd.n]; if (best) text(this, nd.x, nd.y + r + 40 * DPR, 'Best ' + best, 12, '#21473a');
+      if (unlocked) {
+        const hit = this.add.zone(nd.x, nd.y, r * 2.2, r * 2.2).setInteractive({ useHandCursor: true });
+        hit.on('pointerup', () => this.scene.start('Game', { level: nd.n === 4 ? Math.max(4, Save.data.unlocked) : nd.n }));
+      }
+    }
+    const cur = nodes[Math.min(N - 1, Save.data.unlocked - 1)];
+    const z = this.add.sprite(cur.x + 62 * DPR, cur.y + 36 * DPR, 'art', 'z_idle_0').setScale(1.4 * DPR / ART_SCALE);
+    let t = 0; this.events.on('update', (_: number, dt: number) => { t += dt / 1000; z.setFrame('z_idle_' + (Math.floor(t * 9 / (Math.PI * 2) * PANT_FRAMES) % PANT_FRAMES)); });
+    this.input.keyboard?.on('keydown', (e: KeyboardEvent) => {
+      if (/^Digit[1-4]$/.test(e.code)) { const n = +e.code.slice(5); if (n <= Save.data.unlocked) this.scene.start('Game', { level: n === 4 ? Math.max(4, Save.data.unlocked) : n }); }
+      if (e.code === 'Escape') this.scene.start('Home');
+    });
+    this.scale.once('resize', () => this.scene.restart());
+  }
+}

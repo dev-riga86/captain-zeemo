@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1E2A5A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Captain Zeemo">
+<title>Captain Zeemo: Zero Chill</title>
+<meta name="description" content="Captain Zeemo: Zero Chill. A cosy paper-and-felt platformer starring a small dog with a big heart and a red polka-dot bow tie.">
+<link rel="icon" href="/shared/icons/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="32x32" href="/shared/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="/shared/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+@font-face { font-family: 'Fredoka'; src: url('/shared/fonts/Fredoka.ttf') format('truetype'); font-weight: 300 700; font-display: block; }
+html, body { margin: 0; height: 100%; background: #1E2A5A; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#game, #game canvas { display: block; touch-action: none; }
+#rotate { position: fixed; inset: 0; display: none; z-index: 10; background: #1E2A5A; color: #FFF3DC; font-family: 'Fredoka', system-ui, sans-serif; font-weight: 600; text-align: center; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; }
+#rotate img { width: 120px; height: 120px; border-radius: 28px; }
+#rotate .phone { width: 46px; height: 76px; border: 5px solid #FFF3DC; border-radius: 10px; animation: turn 1.8s ease-in-out infinite; }
+@keyframes turn { 0%, 25% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
+#boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+#boot img { width: 96px; height: 96px; border-radius: 22px; animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { from { transform: scale(.94); } to { transform: scale(1.04); } }
+</style>
+</head>
+<body>
+<div id="boot"><img src="/shared/icons/icon-192.png" alt=""></div>
+<div id="game"></div>
+<div id="rotate"><img src="/shared/icons/icon-192.png" alt=""><div class="phone"></div><div>Turn your phone sideways<br>to play Captain Zeemo</div></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
