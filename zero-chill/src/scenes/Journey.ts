@@ -117,78 +117,105 @@ export class JourneyScene extends Phaser.Scene {
   private road: Phaser.Math.Vector2[] = [];
   private nodeIdx: number[] = [];
   private drawPath() {
-    const N = this.nodes, W = 60 * DPR;
+    const N = this.nodes, W0 = 72 * DPR; // full road width incl. grass bank + rim (near / bottom of screen)
     // extend the curve a little past the first and last stops
     const first = N[0], second = N[1], last = N[N.length - 1], prev = N[N.length - 2];
     const ctrl = [new Phaser.Math.Vector2(first.x - (second.x - first.x) * 0.6, first.y - (second.y - first.y) * 0.6), ...N.map((n) => new Phaser.Math.Vector2(n.x, n.y)), new Phaser.Math.Vector2(last.x + (last.x - prev.x) * 0.4, last.y + (last.y - prev.y) * 0.4)];
     const spline = new Phaser.Curves.Spline(ctrl);
-    const len = spline.getLength();
     const step = 6 * DPR;
-    const pts = spline.getSpacedPoints(Math.ceil(len / step));
+    const pts = spline.getSpacedPoints(Math.ceil(spline.getLength() / step));
     this.road = pts;
     this.nodeIdx = N.map((n) => { let best = 0, bd = Infinity; pts.forEach((p, i) => { const d = (p.x - n.x) ** 2 + (p.y - n.y) ** 2; if (d < bd) { bd = d; best = i; } }); return best; });
     const normal = (i: number) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1; return { x: -dy / d, y: dx / d }; };
-    const poly = (g: Phaser.GameObjects.Graphics, width: number, oy = 0) => { g.lineStyle(width, 0, 1); g.beginPath(); g.moveTo(pts[0].x, pts[0].y + oy); for (const p of pts) g.lineTo(p.x, p.y + oy); g.strokePath(); };
 
-    // under the road: soft ground shadow, a darker grass bank on the far side, and the felt rim
-    const under = this.add.graphics().setDepth(1);
-    const band = (width: number, color: number, alpha: number, oy: number) => { under.lineStyle(width, color, alpha); under.beginPath(); under.moveTo(pts[0].x, pts[0].y + oy); for (const p of pts) under.lineTo(p.x, p.y + oy); under.strokePath(); pts.forEach((p, i) => { if (i % 3 === 0) { under.fillStyle(color, alpha); under.fillCircle(p.x, p.y + oy, width / 2); } }); };
-    band(W + 20 * DPR, 0x3c5a3a, 0.16, 7 * DPR);
-    band(W + 12 * DPR, 0x86b98f, 1, -3 * DPR);
-    band(W + 8 * DPR, 0xc9936c, 1, 1 * DPR);
-    void poly;
+    // depth: in portrait the road narrows towards the top of the SCREEN (far away), live as you scroll
+    const cam = this.cameras.main;
+    const F = (y: number) => this.portrait ? 0.5 + 0.5 * Phaser.Math.Clamp((y - cam.scrollY) / cam.height, 0, 1) : 1;
 
-    // the felt cobble texture, made at road width and repeated along the curve
-    const key = 'road_tex_' + Math.round(W);
+    // one baked strip: grass bank, felt rim, cobbles (A-011) with an inner shadow on the far edge, a lit lip + stitches on the near edge
+    const key = 'road_strip';
     if (!this.textures.exists(key)) {
       const src = this.textures.get('road_felt').getSourceImage() as HTMLImageElement;
-      const th = Math.round(W), tw = Math.round(src.width * th / src.height);
-      const ct = this.textures.createCanvas(key, tw, th)!;
-      ct.context.drawImage(src, 0, 0, tw, th); ct.refresh();
+      const H = 144, u = H / 72, cob = 60 * u, tw = Math.round(src.width * cob / src.height);
+      const ct = this.textures.createCanvas(key, tw, H)!, c = ct.context;
+      const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
+      c.fillStyle = hex(0x86b98f); c.fillRect(0, 0, tw, H);
+      c.fillStyle = hex(0xc9936c); c.fillRect(0, 4 * u, tw, H - 7 * u);
+      const top = 6 * u;
+      c.drawImage(src, 0, top, tw, cob);
+      const g = c.createLinearGradient(0, top, 0, top + 9 * u); g.addColorStop(0, 'rgba(90,58,36,0.38)'); g.addColorStop(1, 'rgba(90,58,36,0)');
+      c.fillStyle = g; c.fillRect(0, top, tw, 9 * u);
+      c.fillStyle = 'rgba(255,243,223,0.92)'; c.fillRect(0, top + cob - 3 * u, tw, 3 * u);
+      c.strokeStyle = hex(0xd9b98c); c.lineWidth = 1.6 * u; c.setLineDash([5 * u, 4 * u]);
+      c.beginPath(); c.moveTo(0, top + cob - 6 * u); c.lineTo(tw, top + cob - 6 * u); c.stroke();
+      ct.refresh();
     }
-    const tex = this.textures.get(key).getSourceImage() as HTMLCanvasElement;
-    const tileLen = tex.width;
-    const per = Math.max(2, Math.round(tileLen / step));
-    for (let s = 0; s < pts.length - 1; s += per) {
-      const chunk = pts.slice(s, Math.min(pts.length, s + per + 1)).map((p) => ({ x: p.x, y: p.y }));
-      if (chunk.length < 2) break;
-      this.add.rope(0, 0, key, undefined, chunk, true).setDepth(1.5);
-    }
+    if (!this.textures.exists('road_shade')) { const ct = this.textures.createCanvas('road_shade', 8, 80)!; ct.context.fillStyle = '#3c5a3a'; ct.context.fillRect(0, 0, 8, 80); ct.refresh(); }
 
-    // over the road: inner shadow along the far edge + a light felt lip and stitches on the near edge
-    const over = this.add.graphics().setDepth(1.6);
-    for (let i = 1; i < pts.length; i++) {
-      const nA = normal(i - 1), nB = normal(i);
-      const up = nA.y < 0 ? 1 : -1; // pick the side that faces "away" (up the screen)
-      const a = pts[i - 1], b = pts[i], hw = W / 2;
-      over.lineStyle(7 * DPR, 0x5a3a24, 0.22);
-      over.lineBetween(a.x + nA.x * up * (hw - 3 * DPR), a.y + nA.y * up * (hw - 3 * DPR), b.x + nB.x * up * (hw - 3 * DPR), b.y + nB.y * up * (hw - 3 * DPR));
-      over.lineStyle(3 * DPR, 0xfff3df, 0.9);
-      over.lineBetween(a.x - nA.x * up * (hw - 1 * DPR), a.y - nA.y * up * (hw - 1 * DPR), b.x - nB.x * up * (hw - 1 * DPR), b.y - nB.y * up * (hw - 1 * DPR));
-      if (i % 3 === 0) { over.lineStyle(1.6 * DPR, 0xd9b98c, 1); over.lineBetween(a.x - nA.x * up * (hw - 6 * DPR), a.y - nA.y * up * (hw - 6 * DPR), b.x - nB.x * up * (hw - 6 * DPR), b.y - nB.y * up * (hw - 6 * DPR)); }
-    }
-
-    // grass tufts, pebbles and tiny flowers overlapping both edges so the road sits IN the ground
-    const tufts = this.add.graphics().setDepth(2);
-    for (let i = 4; i < pts.length - 2; i += 7) {
-      const p = pts[i], nm = normal(i);
-      for (const side of [-1, 1]) {
-        const jitter = ((i * 37 + (side > 0 ? 11 : 0)) % 17) / 17;
-        const ex = p.x + nm.x * side * (W / 2 + 1 * DPR), ey = p.y + nm.y * side * (W / 2 + 1 * DPR);
-        if (jitter < 0.55) {
-          const col = jitter < 0.3 ? PALE.mintDk : PALE.mint;
-          tufts.fillStyle(col, 1);
-          for (let k = -1; k <= 1; k++) tufts.fillTriangle(ex + k * 5 * DPR - 3 * DPR, ey + 3 * DPR, ex + k * 5 * DPR + 3 * DPR, ey + 3 * DPR, ex + k * 4 * DPR + (k * 1.5) * DPR, ey - (8 + (k === 0 ? 4 : 0)) * DPR);
-        } else if (jitter < 0.75) {
-          tufts.fillStyle(0x0a0f2a, 0.12); tufts.fillEllipse(ex + 1 * DPR, ey + 2.5 * DPR, 11 * DPR, 5 * DPR);
-          tufts.fillStyle(0xe8dccb, 1); tufts.fillEllipse(ex, ey, 10 * DPR, 7 * DPR);
-          tufts.fillStyle(0xfffaf0, 0.7); tufts.fillEllipse(ex - 1.5 * DPR, ey - 1.5 * DPR, 4 * DPR, 2.5 * DPR);
-        } else if (jitter < 0.85) {
-          tufts.fillStyle(jitter < 0.8 ? PALE.peach : 0xffffff, 1);
-          for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; tufts.fillCircle(ex + Math.cos(a) * 3.5 * DPR, ey - 3 * DPR + Math.sin(a) * 3.5 * DPR, 3 * DPR); }
-          tufts.fillStyle(PALE.butter, 1); tufts.fillCircle(ex, ey - 3 * DPR, 2.4 * DPR);
-        }
+    const ropes: { r: Phaser.GameObjects.Rope; y0: number; y1: number }[] = [];
+    const taper = (r: Phaser.GameObjects.Rope, scale: number) => {
+      const orig = r.updateVertices.bind(r);
+      (r as any).updateVertices = () => {
+        orig();
+        const v = r.vertices, P = r.points;
+        for (let i = 0; i < P.length; i++) { const f = F(P[i].y) * scale, k = i * 4; v[k] = P[i].x + (v[k] - P[i].x) * f; v[k + 1] = P[i].y + (v[k + 1] - P[i].y) * f; v[k + 2] = P[i].x + (v[k + 2] - P[i].x) * f; v[k + 3] = P[i].y + (v[k + 3] - P[i].y) * f; }
+        return r;
+      };
+    };
+    const lay = (tex: string, texH: number, width: number, oy: number, depth: number, alpha: number, per: number) => {
+      for (let s = 0; s < pts.length - 1; s += per) {
+        const chunk = pts.slice(s, Math.min(pts.length, s + per + 1)).map((p) => new Phaser.Math.Vector2(p.x, p.y + oy));
+        if (chunk.length < 2) break;
+        const r = this.add.rope(0, 0, tex, undefined, chunk, true).setDepth(depth).setAlpha(alpha);
+        taper(r, width / texH); r.setDirty();
+        let y0 = Infinity, y1 = -Infinity; for (const p of chunk) { y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+        ropes.push({ r, y0: y0 - W0, y1: y1 + W0 });
       }
+    };
+    const stripW = (this.textures.get(key).getSourceImage() as HTMLCanvasElement).width;
+    const per = Math.max(2, Math.round(stripW * (W0 / 144) / step));
+    lay('road_shade', 80, W0 + 8 * DPR, 7 * DPR, 1, 0.16, per);
+    lay(key, 144, W0, 0, 1.5, 1, per);
+
+    // grass tufts, pebbles and tiny flowers over both edges (they follow the taper too)
+    const mk = (k: string, draw: (g: Phaser.GameObjects.Graphics) => void, w: number, h: number) => { if (this.textures.exists(k)) return; const g = this.make.graphics({}, false); draw(g); g.generateTexture(k, w, h); g.destroy(); };
+    const S = 2 * DPR;
+    const grass = (col: number) => (g: Phaser.GameObjects.Graphics) => { g.fillStyle(col, 1); for (let k = -1; k <= 1; k++) g.fillTriangle(9 * S + k * 5 * S - 3 * S, 14 * S, 9 * S + k * 5 * S + 3 * S, 14 * S, 9 * S + k * 4 * S + k * 1.5 * S, (k === 0 ? 0 : 4) * S); };
+    mk('tuft_g1', grass(PALE.mintDk), 18 * S, 14 * S);
+    mk('tuft_g2', grass(PALE.mint), 18 * S, 14 * S);
+    mk('tuft_pb', (g) => { g.fillStyle(0x0a0f2a, 0.12); g.fillEllipse(7 * S, 6 * S, 11 * S, 5 * S); g.fillStyle(0xe8dccb, 1); g.fillEllipse(6 * S, 4.5 * S, 10 * S, 7 * S); g.fillStyle(0xfffaf0, 0.7); g.fillEllipse(4.5 * S, 3 * S, 4 * S, 2.5 * S); }, 13 * S, 9 * S);
+    const flower = (col: number) => (g: Phaser.GameObjects.Graphics) => { g.fillStyle(col, 1); for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; g.fillCircle(7 * S + Math.cos(a) * 3.5 * S, 7 * S + Math.sin(a) * 3.5 * S, 3 * S); } g.fillStyle(PALE.butter, 1); g.fillCircle(7 * S, 7 * S, 2.4 * S); };
+    mk('tuft_fp', flower(PALE.peach), 14 * S, 14 * S);
+    mk('tuft_fw', flower(0xffffff), 14 * S, 14 * S);
+    const tufts: { i: number; side: number; img: Phaser.GameObjects.Image; nm: { x: number; y: number } }[] = [];
+    for (let i = 4; i < pts.length - 2; i += 7) {
+      for (const side of [-1, 1]) {
+        const j = ((i * 37 + (side > 0 ? 11 : 0)) % 17) / 17;
+        const tex = j < 0.3 ? 'tuft_g1' : j < 0.55 ? 'tuft_g2' : j < 0.75 ? 'tuft_pb' : j < 0.8 ? 'tuft_fp' : j < 0.85 ? 'tuft_fw' : '';
+        if (!tex) continue;
+        const img = this.add.image(0, 0, tex).setOrigin(0.5, 0.85).setScale(0.5).setDepth(2);
+        tufts.push({ i, side, img, nm: normal(i) });
+      }
+    }
+    const placeTufts = (y0: number, y1: number) => {
+      for (const t of tufts) {
+        const p = pts[t.i]; if (p.y < y0 || p.y > y1) continue;
+        const f = F(p.y), hw = (W0 / 2 - 4 * DPR) * f;
+        t.img.setPosition(p.x + t.nm.x * t.side * hw, p.y + t.nm.y * t.side * hw).setScale(0.5 * (0.55 + 0.45 * f));
+      }
+    };
+    placeTufts(-Infinity, Infinity);
+
+    // live re-taper while scrolling (portrait only; only the parts on screen)
+    if (this.portrait) {
+      let last = NaN;
+      this.events.on('postupdate', () => {
+        if (Math.abs(cam.scrollY - last) < 0.5) return;
+        last = cam.scrollY;
+        const y0 = cam.scrollY - W0, y1 = cam.scrollY + cam.height + W0;
+        for (const o of ropes) if (o.y1 >= y0 && o.y0 <= y1) o.r.setDirty();
+        placeTufts(y0, y1);
+      });
     }
   }
 
