@@ -2,7 +2,7 @@
 
 How it works: every asset gets an ID and moves through the gates **Proposed → Approved (spend OK) → Generated → Implemented**, or goes to **Rejected** with a reason.
 Nothing is generated until Ritu approves the spend. Costs are Higgsfield credits, quoted with the estimate tool before generating.
-Last updated: 15 Dec 2026 (hybrid plan). Credits spent so far: **19** (balance about 460).
+Last updated: 15 Dec 2026 (hybrid plan). Credits spent so far: **19.8** (balance 449.35 on 15 Dec, which includes spends from other work).
 
 **Plan: hybrid (Ritu, 15 Dec).** Higgsfield for Zeemo, enemies, logo and backgrounds. Code-drawn art and code/CC0 sounds (e.g. Kenney.nl) for UI, props and SFX. **Fallback:** any code or CC0 asset that doesn't look or sound good enough gets proposed for Higgsfield with its own quote.
 Source tags: **[HF]** = Higgsfield (costs credits) · **[Code]** = drawn or synthesised in code (0 cr) · **[CC0]** = free public-domain pack (0 cr).
@@ -66,3 +66,7 @@ Feel prototype placeholders, drawn in code with 0 credits. They will be replaced
 [Code/CC0] UI, treats, paw icons, confetti and particles; about 16 sound effects; 2 jingles (0 cr).
 Music: 2 loops, either [HF] generated (15–20 cr) or a licensed/CC0 track (0 cr). Ritu to decide.
 Each [HF] batch gets its own quote here before any spend.
+
+## Audio
+- [x] [HF] **AU-001 Zeemo voice lines (8)**. Seed Audio with Ritu's own voice clip as reference (no clone fee). 0.1 cr each, **0.8 cr** total (15 Dec). `assets/audio/voice/zeemo-*.mp3`; masters `art-source/audio/voice/`.
+- [ ] [CC0] **AU-002 Dog sounds** (happy bark, whine, howl, big bark). Freesound CC0 (Ritu downloads) or own recordings. 0 cr.
