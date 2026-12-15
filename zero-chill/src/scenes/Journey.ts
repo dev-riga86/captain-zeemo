@@ -15,7 +15,13 @@ export class JourneyScene extends Phaser.Scene {
     button(this, 44 * DPR, 40 * DPR, 52, 44, '<', () => this.scene.start('Home'), C.paper);
     const labels = ['Living Room Patrol', 'Sofa Summit', 'Midnight Snack Run', 'Endless Patrol'];
     const N = 4, nodes: { x: number; y: number; n: number }[] = [];
-    for (let i = 0; i < N; i++) { const k = i / (N - 1); nodes.push({ x: w * (0.14 + k * 0.72), y: h * (0.6 + (i % 2 ? -0.2 : 0.05)), n: i + 1 }); }
+    const portrait = h > w;
+    for (let i = 0; i < N; i++) {
+      const k = i / (N - 1);
+      // portrait: a vertical path climbing up the screen (the natural phone layout)
+      if (portrait) nodes.push({ x: w * (0.5 + (i % 2 ? 0.2 : -0.2)), y: h * (0.83 - k * 0.6), n: i + 1 });
+      else nodes.push({ x: w * (0.14 + k * 0.72), y: h * (0.6 + (i % 2 ? -0.2 : 0.05)), n: i + 1 });
+    }
     const g = this.add.graphics();
     g.fillStyle(0xffffff, 0.9);
     for (let i = 0; i < N - 1; i++) {
@@ -38,7 +44,7 @@ export class JourneyScene extends Phaser.Scene {
       }
     }
     const cur = nodes[Math.min(N - 1, Save.data.unlocked - 1)];
-    const z = this.add.sprite(cur.x + 62 * DPR, cur.y + 36 * DPR, 'art', 'z_idle_0').setScale(1.4 * DPR / ART_SCALE);
+    const z = this.add.sprite(cur.x + (portrait && cur.x > w / 2 ? -62 : 62) * DPR, cur.y + 36 * DPR, 'art', 'z_idle_0').setScale(1.4 * DPR / ART_SCALE);
     let t = 0; this.events.on('update', (_: number, dt: number) => { t += dt / 1000; z.setFrame('z_idle_' + (Math.floor(t * 9 / (Math.PI * 2) * PANT_FRAMES) % PANT_FRAMES)); });
     this.input.keyboard?.on('keydown', (e: KeyboardEvent) => {
       if (/^Digit[1-4]$/.test(e.code)) { const n = +e.code.slice(5); if (n <= Save.data.unlocked) this.scene.start('Game', { level: n === 4 ? Math.max(4, Save.data.unlocked) : n }); }

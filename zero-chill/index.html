@@ -17,11 +17,15 @@
 @font-face { font-family: 'Fredoka'; src: url('/shared/fonts/Fredoka.ttf') format('truetype'); font-weight: 300 700; font-display: block; }
 html, body { margin: 0; height: 100%; background: #1E2A5A; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #game, #game canvas { display: block; touch-action: none; }
-#rotate { position: fixed; inset: 0; display: none; z-index: 10; background: #1E2A5A; color: #FFF3DC; font-family: 'Fredoka', system-ui, sans-serif; font-weight: 600; text-align: center; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; }
-#rotate img { width: 120px; height: 120px; border-radius: 28px; }
-#rotate .phone { width: 46px; height: 76px; border: 5px solid #FFF3DC; border-radius: 10px; animation: turn 1.8s ease-in-out infinite; }
+#rotate { position: fixed; inset: 0; display: none; z-index: 10; background: rgba(20, 26, 58, .72); align-items: center; justify-content: center; padding: 24px; font-family: 'Fredoka', system-ui, sans-serif; }
+#rotate.show { display: flex; }
+#rotate .card { background: #FFF3DF; border: 5px solid #FFFAF0; border-radius: 26px; box-shadow: 0 8px 0 rgba(10, 15, 42, .3); padding: 26px 24px 22px; max-width: 300px; text-align: center; color: #1E2A5A; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+#rotate .phone { width: 40px; height: 66px; border: 5px solid #1E2A5A; border-radius: 10px; position: relative; animation: turn 1.8s ease-in-out infinite; }
+#rotate .phone::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: #1E2A5A; }
+#rotate h2 { margin: 0; font-size: 22px; font-weight: 700; }
+#rotate p { margin: 0; font-size: 15px; font-weight: 500; color: #5a3a2a; }
+#rotate button { font: inherit; font-weight: 700; font-size: 16px; color: #1E2A5A; background: #FFFAF0; border: 3px solid #1E2A5A; border-radius: 16px; padding: 8px 22px; }
 @keyframes turn { 0%, 25% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
-@media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
 #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
 #boot img { width: 96px; height: 96px; border-radius: 22px; animation: pulse 1s ease-in-out infinite alternate; }
 @keyframes pulse { from { transform: scale(.94); } to { transform: scale(1.04); } }
@@ -30,7 +34,7 @@ html, body { margin: 0; height: 100%; background: #1E2A5A; overflow: hidden; tou
 <body>
 <div id="boot"><img src="/shared/icons/icon-192.png" alt=""></div>
 <div id="game"></div>
-<div id="rotate"><img src="/shared/icons/icon-192.png" alt=""><div class="phone"></div><div>Turn your phone sideways<br>to play Captain Zeemo</div></div>
+<div id="rotate"><div class="card"><div class="phone"></div><h2>Turn your phone sideways</h2><p>Captain Zeemo needs room to run!</p><button id="rotate-back">Back to Journey</button></div></div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

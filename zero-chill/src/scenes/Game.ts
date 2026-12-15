@@ -8,6 +8,7 @@ import { ART_SCALE, RUN_FRAMES, CAPE_FRAMES, PANT_FRAMES, FLAG_FRAMES, PROP_SCAL
 import { PALS } from '../art/draw';
 import { sfx, unlockAudio } from '../audio/sfx';
 import { FONT } from '../ui';
+import { isPortrait, showRotate, hideRotate } from '../rotate';
 
 const K = 1 / ART_SCALE;
 const hex = (s: string) => parseInt(s.slice(1), 16);
@@ -89,9 +90,24 @@ export class GameScene extends Phaser.Scene {
     this.scene.launch('Hud', { banner: { title: 'Level ' + L.n + ' · ' + L.name, sub: MUTATOR_TEXT[L.mutator] } });
     this.scene.bringToTop('Hud');
     (window as any).__zeemo.scene = this;
+    this.checkOrientation();
+    this.events.once('shutdown', () => hideRotate());
+  }
+
+  /** Gameplay is landscape-only: in portrait, pause and show the rotate popup; resume when turned. */
+  rotatePaused = false;
+  checkOrientation() {
+    if (isPortrait()) {
+      if (!this.paused && !this.ended) { this.paused = true; this.rotatePaused = true; }
+      showRotate(() => { this.scene.stop('Hud'); this.scene.start('Journey'); });
+    } else {
+      hideRotate();
+      if (this.rotatePaused) { this.rotatePaused = false; this.paused = false; }
+    }
   }
 
   applyLayout() {
+    if (this.sim) this.checkOrientation();
     this.lay = computeLayout(this.scale.width, this.scale.height);
     const c = this.cameras.main;
     c.setSize(this.scale.width, this.scale.height);
