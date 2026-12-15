@@ -28,6 +28,7 @@ Who proposed it: (R) = Ritu, (C) = Claude. Last updated: 15 Dec 2026 (#18, #19, 
 - [x] **#10 Generated SFX and music** (R). Quote each batch first. Don't use library sounds that are licensed per video.
 - [x] **#11 No "AI-assisted" label in the game** (R).
 - [x] **#12 Idle pose** (R). When Zeemo stops moving, he sits facing the player with his tongue tip out and pants gently. The chest rises and falls in a small loop with a slight tongue bob. Ears stay down and his top teeth never show. Needs one front-facing sitting sprite set, which is already covered by the puppet estimate (+2 credits at most).
+- [ ] **#32 Room-themed Journey backgrounds** (R, 15 Dec). Each stage's Journey map shows a felt, stitched version of that room (Living Room for levels 1-30, Kitchen next, etc.), and the road changes to suit the room (e.g. felt rug runner, kitchen tiles). Do it together with the real room assets (est. ~4 cr per room for wide + tall backdrops, quote first).
 
 ## Rejected
 - [ ] *(none yet)*
