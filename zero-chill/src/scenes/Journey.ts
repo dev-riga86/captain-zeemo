@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { DPR } from '../layout';
 import { Save } from '../core/save';
 import { button, dioramaBackdrop, text, outlined, C } from '../ui';
+import { unlockAudio, sfx } from '../audio/sfx';
+import { AVATARS } from '../welcome';
 import { PANT_FRAMES } from '../art/atlas';
 import { ART_SCALE } from '../art/atlas';
 
@@ -12,8 +14,15 @@ export class JourneyScene extends Phaser.Scene {
     const { width: w, height: h } = this.scale;
     dioramaBackdrop(this, w, h);
     this.add.rectangle(0, 0, w, h, 0xffffff, 0.18).setOrigin(0);
-    outlined(this, w / 2, 40 * DPR, "Zeemo's Journey", 30);
-    button(this, 44 * DPR, 40 * DPR, 52, 44, '<', () => this.scene.start('Home'), C.paper);
+    outlined(this, w / 2, (h > w ? 96 : 40) * DPR, "Zeemo's Journey", 30);
+    // Journey is the hub (idea #25): settings gear instead of a back button
+    this.cameras.main.fadeIn(250, 255, 250, 240);
+    this.input.once('pointerdown', () => unlockAudio());
+    this.gearButton(w - 40 * DPR, 40 * DPR);
+    const nick = Save.data.nickname || 'Guest';
+    const hi = text(this, 22 * DPR, 40 * DPR, 'Hi, ' + nick + '!', 16, '#1E2A5A').setOrigin(0, 0.5);
+    const dot = this.add.circle(14 * DPR, 40 * DPR, 7 * DPR, Phaser.Display.Color.HexStringToColor(AVATARS[Save.data.avatar]?.color || '#D7262E').color).setStrokeStyle(2 * DPR, C.paper);
+    hi.x = dot.x + 14 * DPR;
     const labels = ['Living Room Patrol', 'Sofa Summit', 'Midnight Snack Run', 'Endless Patrol'];
     const N = 4, nodes: { x: number; y: number; n: number }[] = [];
     const portrait = h > w;
@@ -49,8 +58,35 @@ export class JourneyScene extends Phaser.Scene {
     let t = 0; this.events.on('update', (_: number, dt: number) => { t += dt / 1000; z.setFrame('z_idle_' + (Math.floor(t * 9 / (Math.PI * 2) * PANT_FRAMES) % PANT_FRAMES)); });
     this.input.keyboard?.on('keydown', (e: KeyboardEvent) => {
       if (/^Digit[1-4]$/.test(e.code)) { const n = +e.code.slice(5); if (n <= Save.data.unlocked) this.scene.start('Game', { level: n === 4 ? Math.max(4, Save.data.unlocked) : n }); }
-      if (e.code === 'Escape') this.scene.start('Home');
     });
     this.scale.once('resize', () => this.scene.restart());
+  }
+
+  private gearButton(x: number, y: number) {
+    const r = 20 * DPR, g = this.add.graphics({ x, y });
+    g.fillStyle(0x0a0f2a, 0.25); g.fillCircle(2 * DPR, 4 * DPR, r + 4 * DPR);
+    g.fillStyle(C.paper, 1); g.fillCircle(0, 0, r + 4 * DPR);
+    g.fillStyle(C.navy, 1);
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.fillCircle(Math.cos(a) * r * 0.62, Math.sin(a) * r * 0.62, r * 0.24); }
+    g.fillCircle(0, 0, r * 0.62); g.fillStyle(C.paper, 1); g.fillCircle(0, 0, r * 0.26);
+    const z = this.add.zone(x, y, r * 2.6, r * 2.6).setInteractive({ useHandCursor: true });
+    z.on('pointerup', () => { sfx('tap'); this.openSettings(); });
+  }
+  private openSettings() {
+    const { width: w, height: h } = this.scale;
+    const layer = this.add.container(0, 0).setDepth(50);
+    const shade = this.add.rectangle(0, 0, w, h, 0x141a3a, 0.55).setOrigin(0).setInteractive();
+    const pw = Math.min(w * 0.86, 340 * DPR), ph = 250 * DPR, px = w / 2, py = h / 2;
+    const card = this.add.graphics();
+    card.fillStyle(0x0a0f2a, 0.3); card.fillRoundedRect(px - pw / 2 + 3 * DPR, py - ph / 2 + 7 * DPR, pw, ph, 24 * DPR);
+    card.fillStyle(C.paper, 1); card.fillRoundedRect(px - pw / 2 - 5 * DPR, py - ph / 2 - 5 * DPR, pw + 10 * DPR, ph + 10 * DPR, 28 * DPR);
+    card.fillStyle(0xfff3df, 1); card.fillRoundedRect(px - pw / 2, py - ph / 2, pw, ph, 24 * DPR);
+    const title = text(this, px, py - ph / 2 + 30 * DPR, 'Settings', 22);
+    const close = () => layer.destroy();
+    const snd = button(this, px, py - 30 * DPR, 220, 48, Save.data.muted ? 'Sound: Off' : 'Sound: On', () => { Save.data.muted = !Save.data.muted; Save.write(); close(); this.openSettings(); }, Save.data.muted ? 0xd9d3dc : C.yellow);
+    const prof = button(this, px, py + 30 * DPR, 220, 48, 'Nickname & bow tie', () => { Save.data.termsV = 0; Save.write(); this.scene.start('Home'); }, C.paper);
+    const done = button(this, px, py + 88 * DPR, 140, 44, 'Close', close, C.paper);
+    shade.on('pointerup', close);
+    layer.add([shade, card, title, snd, prof, done]);
   }
 }
