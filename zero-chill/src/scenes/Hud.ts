@@ -15,6 +15,7 @@ export class HudScene extends Phaser.Scene {
   private paws: Phaser.GameObjects.Image[] = [];
   private score!: Phaser.GameObjects.Text;
   private capeTag!: Phaser.GameObjects.Text;
+  private capeIcon!: Phaser.GameObjects.Image;
   private fpsText!: Phaser.GameObjects.Text;
   private labels: Phaser.GameObjects.Text[] = [];
   private banner?: Phaser.GameObjects.Container; private bannerT = 0;
@@ -29,7 +30,8 @@ export class HudScene extends Phaser.Scene {
     this.g = this.add.graphics();
     this.paws = [0, 1, 2].map(() => this.add.image(0, 0, 'art', 'paw_red').setScale(DPR / ART_SCALE));
     this.score = outlined(this, 0, 0, '0', 22, '#ffffff');
-    this.capeTag = outlined(this, 0, 0, 'Hero cape', 13, '#ffffff').setVisible(false);
+    this.capeTag = outlined(this, 0, 0, '', 13, '#ffffff').setVisible(false);
+    this.capeIcon = this.add.image(0, 0, 'art', 'cape').setScale(0.8 * DPR / ART_SCALE).setVisible(false).setDepth(2);
     this.fpsText = text(this, 0, 0, '', 11, '#1E2A5A').setOrigin(1, 0.5).setVisible(/[?&]fps/.test(location.search));
     this.labels = ['', '', 'JUMP', 'WOOF'].map((s, i) => text(this, 0, 0, s, 16, i === 3 ? '#2a7de1' : '#1E2A5A'));
     const pause = button(this, 0, 0, 44, 38, 'II', () => this.game0.togglePause(), C.paper);
@@ -49,6 +51,7 @@ export class HudScene extends Phaser.Scene {
     this.paws.forEach((p, i) => p.setPosition(x + 16 * DPR + i * 34 * DPR, y));
     this.score.setPosition(l.sx + l.sw / 2, y);
     this.capeTag.setPosition(x + 160 * DPR, y);
+    this.capeIcon.setPosition(x + 150 * DPR, y);
     const pause = this.children.getByName('pause') as Phaser.GameObjects.Container;
     pause?.setPosition(l.sx + l.sw - 34 * DPR, y);
     this.fpsText.setPosition(l.sx + l.sw - 66 * DPR, y + 26 * DPR);
@@ -107,10 +110,20 @@ export class HudScene extends Phaser.Scene {
     this.fpsText.setText(Math.round(this.fps) + ' fps');
     this.paws.forEach((p, i) => p.setFrame(i < P.paws ? 'paw_red' : 'paw_empty'));
     this.score.setText(String(G.sim.score));
-    this.capeTag.setVisible(P.cape);
+
     if (this.banner) { this.bannerT -= dt; this.banner.setAlpha(Math.min(1, this.bannerT / 0.4)); if (this.bannerT <= 0) { this.banner.destroy(); this.banner = undefined; } }
     // on-screen controls
     const g = this.g; g.clear();
+    // Hero Mode countdown ring around the cape icon (last 3 s flash)
+    const hero = P.heroT > 0;
+    this.capeIcon.setVisible(hero && !(P.heroT < 3 && Math.floor(P.heroT * 6) % 2 === 0));
+    this.capeTag.setVisible(hero).setText(hero ? String(Math.ceil(P.heroT)) : '');
+    if (hero) {
+      const cx = this.capeIcon.x, cy = this.capeIcon.y, r = 22 * DPR, k = P.heroT / TUNE.heroTime;
+      g.fillStyle(0xfffaf0, 0.85); g.fillCircle(cx, cy, r + 3 * DPR);
+      g.lineStyle(5 * DPR, P.heroT < 3 ? 0xe3262f : 0xffc93c, 1); g.beginPath(); g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2, false); g.strokePath();
+      this.capeTag.setPosition(cx + r + 14 * DPR, cy);
+    }
     const show = !G.paused && !G.ended;
     const l = computeLayout(this.scale.width, this.scale.height);
     this.labels.forEach(t => t.setVisible(show));

@@ -32,6 +32,7 @@ export class GameScene extends Phaser.Scene {
   private bursts: Burst[] = [];
   private particles: Particle[] = [];
   private rings: { x: number; y: number; t: number }[] = [];
+  private woofT = 9;
   private floats: { o: Phaser.GameObjects.Text; life: number }[] = [];
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
 
@@ -87,7 +88,7 @@ export class GameScene extends Phaser.Scene {
 
     this.scale.on('resize', this.applyLayout, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.applyLayout, this));
-    this.scene.launch('Hud', { banner: { title: 'Level ' + L.n + ' · ' + L.name, sub: MUTATOR_TEXT[L.mutator] } });
+    this.scene.launch('Hud', { banner: { title: 'Level ' + L.n, sub: MUTATOR_TEXT[L.mutator] } });
     this.scene.bringToTop('Hud');
     (window as any).__zeemo.scene = this;
     this.checkOrientation();
@@ -189,6 +190,8 @@ export class GameScene extends Phaser.Scene {
       case 'burst': this.burst(e.x, e.y, e.text); break;
       case 'puff': this.puff(e.x, e.y, hex(e.color), e.n, e.sp); break;
       case 'ring': this.rings.push({ x: e.x, y: e.y, t: 0 }); break;
+      case 'woof': this.woofT = 0; this.cameras.main.shake(140, 0.004); break;
+      case 'hero': if (e.on) this.cameras.main.flash(220, 255, 230, 160); break;
       case 'float': { const o = this.add.text(e.x, e.y, e.text, { fontFamily: FONT, fontSize: '15px', fontStyle: '700', color: '#b8741a' }).setOrigin(0.5).setDepth(8); this.floats.push({ o, life: 0.5 }); break; }
       case 'treat': { const i = this.treatSprites.findIndex(s => s.x === e.x && Math.abs((s.getData('y0') ?? s.y) - e.y) < 1); if (i >= 0) { this.treatSprites[i].destroy(); this.treatSprites.splice(i, 1); } this.puff(e.x, e.y, 0xffd23f, 4, 80); break; }
       case 'pickup': { const s = this.pickupSprites.splice(e.i, 1)[0]; s?.destroy(); break; }
@@ -234,7 +237,7 @@ export class GameScene extends Phaser.Scene {
       const vis = !e.dead && e.x > cam - 140 && e.x < cam + vw + 140;
       s.setVisible(vis); z.setVisible(false);
       if (!vis) return;
-      s.setAlpha(e.slowT > 0 ? 0.85 : 1);
+      if (e.slowT > 0) { s.setTint(0xb8d4ff); z.setVisible(true); z.setPosition(e.x + e.w / 2 + 10, e.y - 18 - Math.sin(tm * 3) * 4); } else s.clearTint();
       if (e.type === 'pigeon') {
         if (e.state === 'dive') s.setFrame('pigeon_dive'); else s.setFrame('pigeon_fly_' + (Math.floor((e.t * 18) / (Math.PI * 2) * 4) % 4 + 4) % 4);
         s.setPosition(e.x + e.w / 2, e.y + e.h / 2); s.setScale((e.face || 1) * K, K);
@@ -265,6 +268,13 @@ export class GameScene extends Phaser.Scene {
     for (const e of L.enemies) if (e.slowT > 0 && !e.dead) {
       const cx = e.x + e.w / 2, cy = e.y - 8; g.lineStyle(2, 0x3c8cf0, 0.85);
       for (let i = 0; i < 3; i++) { const a = tm * 3 + i * 2.1; g.beginPath(); g.arc(cx + Math.cos(a) * 14, cy + Math.sin(a) * 4, 4, 0, Math.PI * 1.5); g.strokePath(); }
+    }
+    // Big Woof: a felt-blue wave sweeps across the whole screen
+    if (live) this.woofT += dt;
+    if (this.woofT < 0.55) {
+      const k = this.woofT / 0.55, cx = P.x + P.w / 2, cy = P.y + P.h / 2;
+      for (let j = 0; j < 3; j++) { const kk = Math.max(0, k - j * 0.12); if (kk <= 0) continue; g.lineStyle(10 * (1 - kk) + 2, 0x6fa8ff, 0.55 * (1 - kk)); g.strokeCircle(cx, cy, 30 + kk * vw * 1.1); }
+      g.fillStyle(0x6fa8ff, 0.10 * (1 - k)); g.fillRect(cam, this.lay.viewTop, vw, 2000);
     }
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i]; if (live) r.t += dt; const k = r.t / 0.45;

@@ -14,7 +14,7 @@ const CHUNKS: Chunk[] = [
   { d: 2, rows: ['..........ooo.....', '.........=====....', '....==............', '..V...............', '##################', '##################'] },
   { d: 2, rows: ['......f.........', '................', '..ooo...........', '..===...........', '.........e......', '######...#######', '######...#######'] },
 ];
-const START: Chunk = { rows: ['.........C..', '............', '..S.........', '############', '############'] };
+const START: Chunk = { rows: ['............', '............', '..S.........', '############', '############'] };
 const END: Chunk = { rows: ['..o.o.o.....', '............', '......F.....', '############', '############'] };
 
 export type EnemyType = 'broccoli' | 'vacuum' | 'pigeon';
@@ -26,7 +26,6 @@ export interface Enemy extends Body {
 }
 export type Mutator = 'none' | 'double' | 'slippery' | 'lowgrav';
 export const MUTATOR_TEXT: Record<Mutator, string> = { none: '', double: 'Treats x2!', slippery: 'Slippery floor!', lowgrav: 'Floaty paws (low gravity)!' };
-export const LEVEL_NAMES = ['Living Room Patrol', 'Sofa Summit', 'Midnight Snack Run'];
 export type Pal = 'day' | 'sunset' | 'night';
 
 export interface Level {
@@ -55,8 +54,9 @@ export function makeEnemy(type: EnemyType, c: number, r: number): Enemy {
 
 export function buildLevel(n: number): Level {
   const rng = mulberry32(n * 7919 + 13);
-  const len = 4 + n * 2;
-  const maxD = Math.min(2, n);
+  // levels 1-3 keep their tuned length; later levels grow slowly (30 per stage)
+  const len = n <= 3 ? 4 + n * 2 : Math.min(10 + Math.floor((n - 3) / 3), 18);
+  const maxD = n <= 1 ? 0 : n <= 3 ? 1 : 2;
   const pool = CHUNKS.filter(c => (c.d ?? 0) <= maxD);
   const seq: Chunk[] = [START];
   let prev = -1;
@@ -72,12 +72,13 @@ export function buildLevel(n: number): Level {
   const L: Level = {
     n, cols: total, width: total * T, tiles, enemies: [], treats: [], pickups: [],
     spawn: { x: 2 * T, y: FLOOR_Y - 40 }, flag: null,
-    name: LEVEL_NAMES[n - 1] || 'House Patrol ' + n,
+    name: 'Level ' + n,
     pal: (['day', 'sunset', 'night'] as Pal[])[(n - 1) % 3],
     mutator: n === 1 ? 'none' : n === 2 ? 'double' : n === 3 ? 'slippery' : (['double', 'slippery', 'lowgrav', 'none'] as Mutator[])[Math.floor(rng() * 4)],
     age: 0,
   };
   const midChunk = Math.floor(seq.length / 2);
+  const capeChunk = Math.max(2, Math.floor(seq.length * 0.35));
   let x0 = 0;
   seq.forEach((ch, ci) => {
     const { w, rows } = fullRows(ch);
@@ -95,10 +96,10 @@ export function buildLevel(n: number): Level {
       else if (s === 'V') L.enemies.push(makeEnemy('vacuum', X, r));
       else if (s === 'S') L.spawn = { x: X * T + 6, y: FLOOR_Y - 40 };
       else if (s === 'F') L.flag = { x: X * T + T / 2 };
-      else if (s === 'C') { if (n === 1) L.pickups.push({ type: 'cape', x: X * T + T / 2, y: r2 * T + T / 2 }); }
     }
     if (ci === midChunk) L.pickups.push({ type: 'big', x: (x0 + 3) * T + T / 2, y: 6 * T + T / 2 });
-    if (n > 1 && ci === 2) L.pickups.push({ type: 'cape', x: (x0 + 2) * T + T / 2, y: 7 * T + T / 2 });
+    // Hero Cape: hidden once per level, high up (needs the spring double jump)
+    if (ci === capeChunk) L.pickups.push({ type: 'cape', x: (x0 + Math.min(w - 2, 4)) * T + T / 2, y: 5 * T + 8 });
     x0 += w;
   });
   return L;

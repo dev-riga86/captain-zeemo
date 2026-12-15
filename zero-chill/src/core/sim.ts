@@ -1,11 +1,11 @@
 // Pure game simulation (no Phaser): ported from the feel prototype so the feel stays identical.
-import { T, ROWS, WORLD_H, FLOOR_Y, TUNE, clamp } from './tune';
+import { T, ROWS, WORLD_H, FLOOR_Y, VIEW_H, TUNE, clamp } from './tune';
 import { buildLevel, Level, Enemy, Body } from './level';
 
 export interface Input { left: boolean; right: boolean; jump: boolean; bark: boolean; jumpPressed: boolean; barkPressed: boolean; }
 export interface Player extends Body {
   facing: number; coy: number; buf: number; canDouble: boolean; jumping: boolean; springT: number;
-  barkCd: number; barkT: number; paws: number; inv: number; cape: boolean; gliding: boolean;
+  barkCd: number; barkT: number; paws: number; inv: number; cape: boolean; gliding: boolean; heroT: number;
   idleT: number; sitT: number; skid: boolean; safe: { x: number; y: number }; runT: number; prevBottom: number;
 }
 export type Pose = 'bark' | 'sit' | 'spring' | 'glide' | 'jump' | 'fall' | 'skid' | 'idle' | 'run' | 'stand';
@@ -20,6 +20,7 @@ export type SimEvent =
   | { k: 'pickup'; i: number }
   | { k: 'treat'; x: number; y: number }
   | { k: 'respawn' }
+  | { k: 'woof' } | { k: 'hero'; on: boolean }
   | { k: 'clear' } | { k: 'over' };
 
 export class Sim {
@@ -31,11 +32,12 @@ export class Sim {
     this.P = {
       x: L.spawn.x, y: L.spawn.y, w: 36, h: 38, vx: 0, vy: 0, facing: 1, onGround: false,
       coy: 0, buf: 0, canDouble: true, jumping: false, springT: 0, barkCd: 0, barkT: 0,
-      paws: 3, inv: 0, cape: false, gliding: false, idleT: 0, sitT: 0, skid: false,
+      paws: 3, inv: 0, cape: false, gliding: false, heroT: 0, idleT: 0, sitT: 0, skid: false,
       safe: { x: L.spawn.x, y: L.spawn.y }, runT: 0, prevBottom: 0,
     };
   }
   private ev(e: SimEvent) { this.events.push(e); }
+  private cam = 0; private viewW = 800;
 
   tileAt(c: number, r: number) {
     if (c < 0 || c >= this.L.cols) return '#';
@@ -78,6 +80,7 @@ export class Sim {
   /** cam/viewW are only used to freeze far-away enemies, like the prototype. */
   update(dt: number, input: Input, cam: number, viewW: number) {
     if (this.done) return;
+    this.cam = cam; this.viewW = viewW;
     this.L.age += dt;
     this.updatePlayer(dt, input);
     this.updateEnemies(dt, input, cam, viewW);
@@ -87,7 +90,7 @@ export class Sim {
   private hurt(fall: boolean) {
     const P = this.P;
     if (!fall && P.inv > 0) return;
-    if (!fall && P.cape) { P.cape = false; P.inv = TUNE.invuln; this.ev({ k: 'burst', x: P.x + P.w / 2, y: P.y - 10, text: 'OOF!', color: '#e3262f' }); this.ev({ k: 'sfx', name: 'hurt' }); P.vx = -P.facing * 240; P.vy = -340; return; }
+    if (!fall && P.heroT > 0) return; // Hero Mode: nothing hurts
     P.paws--; P.inv = TUNE.invuln; this.ev({ k: 'sfx', name: 'hurt' });
     this.ev({ k: 'burst', x: P.x + P.w / 2, y: P.y - 10, text: 'OOF!', color: '#e3262f' });
     if (fall) { P.x = P.safe.x; P.y = P.safe.y - 6; P.vx = 0; P.vy = 0; this.ev({ k: 'respawn' }); }
@@ -109,7 +112,8 @@ export class Sim {
       if (P.onGround) { const f = TUNE.friction * slip * dt; P.vx = Math.abs(P.vx) <= f ? 0 : P.vx - Math.sign(P.vx) * f; }
       else P.vx *= 1 - 1.2 * dt;
     }
-    P.vx = clamp(P.vx, -TUNE.maxRun, TUNE.maxRun);
+    const maxRun = TUNE.maxRun * (P.heroT > 0 ? TUNE.heroRun : 1);
+    P.vx = clamp(P.vx, -maxRun, maxRun);
 
     if (P.onGround) { P.coy = TUNE.coyote; P.canDouble = true; } else P.coy -= dt;
     P.buf = input.jumpPressed ? TUNE.buffer : P.buf - dt;
@@ -124,11 +128,19 @@ export class Sim {
 
     P.vy += TUNE.gravity * G * dt;
     P.gliding = false;
-    if (P.cape && !P.onGround && input.jump && P.vy > TUNE.glideFall) { P.vy = TUNE.glideFall; P.gliding = true; }
+    if (P.heroT > 0) {
+      // Hero Mode: hold jump to fly
+      if (input.jump && !P.onGround && !(P.jumping && P.vy < -TUNE.heroFlyVel)) { P.vy = Math.max(P.vy - TUNE.heroThrust * dt, -TUNE.heroFlyVel); P.gliding = true; }
+      P.heroT -= dt;
+      if (P.heroT <= 0) { P.heroT = 0; P.cape = false; this.ev({ k: 'hero', on: false }); this.ev({ k: 'burst', x: P.x + P.w / 2, y: P.y - 20, text: 'BYE CAPE!', color: '#e3262f' }); this.ev({ k: 'puff', x: P.x + P.w / 2, y: P.y, color: '#e3262f', n: 10, sp: 140 }); }
+    }
     P.vy = Math.min(P.vy, TUNE.maxFall);
 
     P.prevBottom = P.y + P.h;
     this.moveBody(P, dt);
+    // keep Zeemo inside the visible band (the view shows the bottom VIEW_H of the world)
+    const ceil = P.heroT > 0 ? WORLD_H - VIEW_H + 70 : -T;
+    if (P.y < ceil) { P.y = ceil; if (P.vy < 0) P.vy = 0; }
 
     if (P.onGround && P.groundTile === '#' && this.tileAt(Math.floor(P.x / T), 10) === '#' && this.tileAt(Math.floor((P.x + P.w) / T), 10) === '#') P.safe = { x: P.x, y: P.y };
 
@@ -138,7 +150,10 @@ export class Sim {
       const cx = P.x + P.w / 2, cy = P.y + P.h / 2;
       this.ev({ k: 'ring', x: cx + P.facing * 14, y: cy - 8 });
       this.ev({ k: 'burst', x: cx + P.facing * 40, y: cy - 40, text: 'WOOF!', color: '#2a7de1' });
-      for (const e of L.enemies) if (!e.dead && Math.hypot(e.x + e.w / 2 - cx, e.y + e.h / 2 - cy) < TUNE.barkRadius) e.slowT = TUNE.barkSlowTime;
+      // Big Woof: everything on screen (except Zeemo) slows down
+      this.ev({ k: 'woof' });
+      const a = this.cam - 60, b = this.cam + this.viewW + 60;
+      for (const e of L.enemies) if (!e.dead && e.x + e.w > a && e.x < b) e.slowT = TUNE.barkSlowTime;
     }
 
     P.inv = Math.max(0, P.inv - dt); P.springT = Math.max(0, P.springT - dt); P.sitT = Math.max(0, P.sitT - dt);
@@ -214,6 +229,16 @@ export class Sim {
           if (stomp) { P.vy = -(input.jump ? TUNE.stompBounceHeld : TUNE.stompBounce); P.canDouble = true; }
           continue;
         }
+        if (P.heroT > 0 && !(e.type === 'vacuum' && e.offT! > 0)) {
+          // Hero Mode: enemies get bonked away
+          e.dead = true; e.deadT = 0.4; this.score += 50;
+          const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
+          this.ev({ k: 'sfx', name: 'stomp' });
+          this.ev({ k: 'puff', x: cx, y: cy, color: '#ffd23f', n: 12, sp: 200 });
+          this.ev({ k: 'burst', x: cx, y: cy - 30, text: 'POW!', color: '#e3262f' });
+          this.ev({ k: 'stomp', e });
+          continue;
+        }
         if (stomp) {
           P.vy = -(input.jump ? TUNE.stompBounceHeld : TUNE.stompBounce); P.canDouble = true; P.sitT = 0.28;
           this.ev({ k: 'sfx', name: 'stomp' }); this.score += 50;
@@ -245,7 +270,7 @@ export class Sim {
       const p = L.pickups[i];
       if (Math.abs(p.x - (P.x + P.w / 2)) < 34 && Math.abs(p.y - (P.y + P.h / 2)) < 38) {
         L.pickups.splice(i, 1); this.ev({ k: 'pickup', i });
-        if (p.type === 'cape') { P.cape = true; this.ev({ k: 'sfx', name: 'cape' }); this.ev({ k: 'burst', x: p.x, y: p.y - 30, text: 'HERO CAPE!', color: '#e3262f' }); }
+        if (p.type === 'cape') { P.cape = true; P.heroT = TUNE.heroTime; this.ev({ k: 'hero', on: true }); this.ev({ k: 'sfx', name: 'cape' }); this.ev({ k: 'burst', x: p.x, y: p.y - 30, text: 'HERO MODE!', color: '#e3262f' }); }
         else { P.paws = Math.min(3, P.paws + 1); this.score += 100; this.ev({ k: 'sfx', name: 'big' }); this.ev({ k: 'burst', x: p.x, y: p.y - 30, text: 'YUM!', color: '#e08a00' }); }
       }
     }

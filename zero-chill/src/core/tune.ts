@@ -13,7 +13,10 @@ export const TUNE = {
   coyote: 0.09, buffer: 0.12,
   stompBounce: 470, stompBounceHeld: 700,
   glideFall: 110,
-  barkRadius: 190, barkSlow: 0.5, barkSlowTime: 3, barkCooldown: 4,
+  // Big Woof (Ritu, 15 Dec): slows everything on screen except Zeemo
+  barkRadius: 190, barkSlow: 0.25, barkSlowTime: 3, barkCooldown: 4,
+  // Hero Cape = Hero Mode (idea #20): fly, run faster, knock enemies away
+  heroTime: 10, heroRun: 1.3, heroFlyVel: 340, heroThrust: 3600,
   invuln: 1.4, idleDelay: 0.5,
   enemyGrace: 1.2,
 };

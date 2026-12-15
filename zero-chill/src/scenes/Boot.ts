@@ -9,6 +9,7 @@ export class BootScene extends Phaser.Scene {
     this.load.image('icon', '/shared/icons/icon-192.png');
     this.load.image('bg_wide', '/shared/backgrounds/diorama-wide.webp');
     this.load.image('bg_tall', '/shared/backgrounds/diorama-tall.webp');
+    for (const c of ['dough', 'whole', 'bitten']) this.load.image('cookie_' + c, '/shared/ui/cookie-' + c + '.webp');
   }
   create() {
     const info = bakeAtlas(this);
