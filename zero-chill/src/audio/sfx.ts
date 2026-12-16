@@ -3,7 +3,7 @@ import { Save } from '../core/save';
 let AC: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
 export function unlockAudio() {
-  if (!AC) { try { AC = new (window.AudioContext || (window as any).webkitAudioContext)(); } catch { /* no audio */ } }
+  if (!AC) { try { AC = new (window.AudioContext || (window as any).webkitAudioContext)(); loadVoices(); } catch { /* no audio */ } }
   else if (AC.state === 'suspended') AC.resume();
 }
 function tone(type: OscillatorType, f1: number, f2: number, dur: number, vol = 0.12, delay = 0) {
@@ -36,3 +36,31 @@ const SFX: Record<string, () => void> = {
   tap: () => tone('sine', 600, 820, 0.05, 0.05),
 };
 export function sfx(n: string) { SFX[n]?.(); }
+
+// ---- Zeemo's voice lines (own channel voice, assets/audio/voice) ----
+const VOICES = ['letsgo', 'yum', 'woof', 'herotime', 'uhoh', 'ooohnooo', 'zerochill', 'yesss'] as const;
+export type VoiceLine = typeof VOICES[number];
+const vbuf: Partial<Record<VoiceLine, AudioBuffer>> = {};
+let vloading = false, vcur: AudioBufferSourceNode | null = null, vcurPri = 0;
+function loadVoices() {
+  if (vloading || !AC) return; vloading = true;
+  for (const v of VOICES) fetch(`/shared/audio/voice/zeemo-${v}.mp3`).then((r) => r.arrayBuffer()).then((b) => AC!.decodeAudioData(b)).then((buf) => { vbuf[v] = buf; }).catch(() => { /* offline: stay silent */ });
+}
+/** Play a voice line. Lower-priority lines are skipped while another line is speaking. */
+export function voice(v: VoiceLine, priority = 1, vol = 0.9) {
+  if (!AC || Save.data.muted) return;
+  loadVoices();
+  const b = vbuf[v]; if (!b) return;
+  if (vcur) { if (priority <= vcurPri) return; try { vcur.stop(); } catch { /* already done */ } }
+  const s = AC.createBufferSource(), g = AC.createGain(); g.gain.value = vol;
+  s.buffer = b; s.connect(g); g.connect(AC.destination); s.start();
+  vcur = s; vcurPri = priority; s.onended = () => { if (vcur === s) { vcur = null; vcurPri = 0; } };
+}
+export function preloadVoices() { loadVoices(); }
+/** Rising chime for finale pops / paw stamps (step = 0,1,2...). */
+export function chimeStep(step: number, kind: 'pop' | 'stamp' = 'pop') {
+  const f = 660 * Math.pow(2, (step * 4) / 12);
+  if (kind === 'pop') { tone('sine', f, f * 1.02, 0.22, 0.09); tone('triangle', f * 2, f * 2, 0.12, 0.03, 0.02); }
+  else { tone('triangle', 180, 60, 0.18, 0.2); noise(0.07, 0.12, 0, 400); tone('sine', f, f, 0.3, 0.08, 0.05); }
+}
+export function tick() { tone('square', 1400, 1400, 0.025, 0.025); }

@@ -27,6 +27,9 @@ export class JourneyScene extends Phaser.Scene {
   private backBase = { x: 0, y: 0, range: 0 };
   private nodes: Node[] = [];
   private R = 34;
+  private zee!: Phaser.GameObjects.Sprite;
+  private zAt = 1;
+  card?: Phaser.GameObjects.Container;
   private running = false;
 
   create() {
@@ -65,6 +68,7 @@ export class JourneyScene extends Phaser.Scene {
     const cur = Math.min(Save.data.unlocked, STAGE_LEVELS + 1);
     const seen = Math.min(Math.max(1, Save.data.seenUnlocked || 1), cur);
     const z = this.add.sprite(0, 0, 'art', 'z_idle_0').setScale(1.05 * DPR / ART_SCALE).setDepth(6);
+    this.zee = z; this.zAt = cur > seen ? cur : seen;
     const nd0 = this.nodes[seen - 1];
     z.setPosition(nd0.x, nd0.y - this.R * 0.35);
     let t = 0;
@@ -240,6 +244,10 @@ export class JourneyScene extends Phaser.Scene {
         p.setTint(i < got ? 0xd7262e : 0xd8cfc4).setAlpha(i < got ? 1 : 0.8);
         cont.add(p);
       }
+      // replay badge
+      const bx = R * 0.72, by = -R * 0.72;
+      const bg = this.add.circle(bx, by, 11 * DPR, PALE.mint).setStrokeStyle(2 * DPR, 0xffffff, 1);
+      cont.add([bg, text(this, bx, by + 0.5 * DPR, '↻', 14, '#1E2A5A')]);
     }
     if (current) {
       const ring = this.add.circle(0, 0, R + 6 * DPR).setStrokeStyle(4 * DPR, PALE.butter, 1);
@@ -251,8 +259,8 @@ export class JourneyScene extends Phaser.Scene {
       this.tweens.add({ targets: play, scale: 1.08, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     }
     if (!locked) {
-      const hit = this.add.zone(nd.x, nd.y, R * 2.4, R * 2.6).setInteractive({ useHandCursor: true }).setDepth(7);
-      hit.on('pointerup', () => { if (this.dragDist < 12 * DPR && !this.running) this.play(n); });
+      const hit = this.add.zone(nd.x, nd.y + R * 0.2, R * 3, R * 3.3).setInteractive({ useHandCursor: true }).setDepth(7);
+      hit.on('pointerup', () => { if (this.dragDist < 18 * DPR && !this.running && !this.card) { if (done) this.replayCard(n); else this.goPlay(n); } });
     }
     nd.cont = cont;
   }
@@ -304,12 +312,13 @@ export class JourneyScene extends Phaser.Scene {
   }
 
   // ------------------------------------------------------------ Zeemo run (follows the winding road)
-  private runTo(z: Phaser.GameObjects.Sprite, from: number, to: number) {
+  private runTo(z: Phaser.GameObjects.Sprite, from: number, to: number, onDone?: () => void) {
     this.running = true;
     const cam = this.cameras.main;
     cam.startFollow(z, true, 0.08, 0.08);
     const speed = 150 * DPR; // slow, readable run
-    const pts = this.road.slice(this.nodeIdx[from - 1], this.nodeIdx[to - 1] + 1);
+    const pts = to >= from ? this.road.slice(this.nodeIdx[from - 1], this.nodeIdx[to - 1] + 1) : this.road.slice(this.nodeIdx[to - 1], this.nodeIdx[from - 1] + 1).reverse();
+    this.zAt = to;
     const K = 1.05 * DPR / ART_SCALE;
     z.setPosition(pts[0].x, pts[0].y);
     let idx = 0, carry = 0, clock = 0;
@@ -354,7 +363,7 @@ export class JourneyScene extends Phaser.Scene {
           const q = tw.getValue() ?? 0; z.x = end.x; z.y = end.y - this.R * 0.35 * q - Math.sin(Math.PI * q) * 30 * DPR;
         }, onComplete: () => {
           z.setScale(K); this.running = false; cam.stopFollow();
-          this.celebrate(this.nodes[to - 1]);
+          if (onDone) onDone(); else this.celebrate(this.nodes[to - 1]);
         } });
       }
     };
@@ -484,8 +493,45 @@ export class JourneyScene extends Phaser.Scene {
       if (this.portrait) cam.scrollY -= d; else cam.scrollX -= d;
       this.vel = -d / dt; last = cur; lastT = p.time;
     });
-    this.input.on('pointerup', () => { this.dragging = false; if (this.dragDist < 12 * DPR) this.vel = 0; });
+    this.input.on('pointerup', () => { this.dragging = false; if (this.dragDist < 18 * DPR) this.vel = 0; });
     this.input.on('wheel', (_p: unknown, _o: unknown, dx: number, dy: number) => { const cam = this.cameras.main; if (this.portrait) cam.scrollY += dy; else cam.scrollX += dy + dx; });
+  }
+
+  /** Zeemo runs to cookie n (if he isn't there yet), then the level starts. */
+  private goPlay(n: number) {
+    if (this.zAt === n || !this.zee) { this.play(n); return; }
+    sfx('tap');
+    this.runTo(this.zee, this.zAt, n, () => this.time.delayedCall(150, () => this.play(n)));
+  }
+
+  private replayCard(n: number) {
+    sfx('tap');
+    const { width: w, height: h } = this.scale;
+    const dim = this.add.rectangle(0, 0, w, h, 0x141a3a, 0.5).setOrigin(0).setInteractive();
+    const cw = Math.min(300 * DPR, w - 40 * DPR), ch = 230 * DPR;
+    const g = this.add.graphics();
+    g.fillStyle(0x0a0f2a, 0.28); g.fillRoundedRect(-cw / 2 + 3 * DPR, -ch / 2 + 6 * DPR, cw, ch, 22 * DPR);
+    g.fillStyle(0xffffff, 1); g.fillRoundedRect(-cw / 2 - 5 * DPR, -ch / 2 - 5 * DPR, cw + 10 * DPR, ch + 10 * DPR, 26 * DPR);
+    g.fillStyle(PALE.cream, 1); g.fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 22 * DPR);
+    g.lineStyle(1.5 * DPR, 0xe3c9a2, 1); g.strokeRoundedRect(-cw / 2 + 8 * DPR, -ch / 2 + 8 * DPR, cw - 16 * DPR, ch - 16 * DPR, 16 * DPR);
+    const items: Phaser.GameObjects.GameObject[] = [g, text(this, 0, -ch / 2 + 34 * DPR, 'Level ' + n, 26)];
+    const got = Math.max(1, Save.data.levelStars[n] || 1);
+    for (let i = 0; i < 3; i++) items.push(this.add.image((i - 1) * 40 * DPR, -18 * DPR, 'art', 'paw_white').setScale(1.0 * DPR / ART_SCALE).setTint(i < got ? 0xd7262e : 0xd8cfc4));
+    items.push(text(this, 0, 22 * DPR, 'Best score ' + (Save.data.levelBest[n] || 0), 15, '#5a3a2a'));
+    const bw = (cw / DPR - 56) / 2, by = ch / 2 - 40 * DPR;
+    const cx = w / 2, cy = h / 2;
+    let btns: Phaser.GameObjects.Container[] = [];
+    const close = () => { this.card?.destroy(); dim.destroy(); btns.forEach((b) => b.destroy()); this.card = undefined; };
+    btns = [
+      button(this, cx - cw / 4 + 4 * DPR, cy + by, bw, 46, 'Play again', () => { close(); this.goPlay(n); }),
+      button(this, cx + cw / 4 - 4 * DPR, cy + by, bw, 46, 'Close', close, 0xffffff),
+    ];
+    btns.forEach((b) => { b.setScrollFactor(0).setDepth(42).setAlpha(0); b.list.forEach((o: any) => o.setScrollFactor?.(0)); this.tweens.add({ targets: b, alpha: 1, duration: 220, delay: 80 }); });
+    dim.setScrollFactor(0).setDepth(40);
+    dim.on('pointerup', () => { if (this.time.now - opened > 250) close(); });
+    const opened = this.time.now;
+    this.card = this.add.container(cx, cy, items).setScrollFactor(0).setDepth(41).setScale(0.7).setAlpha(0);
+    this.tweens.add({ targets: this.card, scale: 1, alpha: 1, duration: 220, ease: 'Back.out' });
   }
 
   private play(n: number) {

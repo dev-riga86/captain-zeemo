@@ -6,7 +6,7 @@ import { Save } from '../core/save';
 import { computeLayout, Layout } from '../layout';
 import { ART_SCALE, RUN_FRAMES, CAPE_FRAMES, PANT_FRAMES, FLAG_FRAMES, PROP_SCALE } from '../art/atlas';
 import { PALS } from '../art/draw';
-import { sfx, unlockAudio } from '../audio/sfx';
+import { sfx, unlockAudio, voice } from '../audio/sfx';
 import { FONT } from '../ui';
 import { isPortrait, showRotate, hideRotate } from '../rotate';
 
@@ -35,6 +35,9 @@ export class GameScene extends Phaser.Scene {
   private woofT = 9;
   private floats: { o: Phaser.GameObjects.Text; life: number }[] = [];
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+  private zoom = { on: false, dx: 0, face: 1 };
+  private lastYum = -99;
+  prevBest = 0;
 
   constructor() { super('Game'); }
   init(data: { level?: number }) { this.level = data.level ?? 1; }
@@ -90,6 +93,8 @@ export class GameScene extends Phaser.Scene {
     this.events.once('shutdown', () => this.scale.off('resize', this.applyLayout, this));
     this.scene.launch('Hud', { banner: { title: 'Level ' + L.n, sub: MUTATOR_TEXT[L.mutator] } });
     this.scene.bringToTop('Hud');
+    this.zoom = { on: false, dx: 0, face: 1 }; this.lastYum = -99;
+    this.time.delayedCall(700, () => voice('letsgo'));
     (window as any).__zeemo.scene = this;
     this.checkOrientation();
     this.events.once('shutdown', () => hideRotate());
@@ -186,14 +191,14 @@ export class GameScene extends Phaser.Scene {
   private handle(e: any) {
     const S = this.sim;
     switch (e.k) {
-      case 'sfx': sfx(e.name); break;
+      case 'sfx': sfx(e.name); if (e.name === 'hurt' && S.P.paws > 0) voice(S.P.paws === 1 ? 'uhoh' : 'ooohnooo', 3); break;
       case 'burst': this.burst(e.x, e.y, e.text); break;
       case 'puff': this.puff(e.x, e.y, hex(e.color), e.n, e.sp); break;
       case 'ring': this.rings.push({ x: e.x, y: e.y, t: 0 }); break;
-      case 'woof': this.woofT = 0; this.cameras.main.shake(140, 0.004); break;
-      case 'hero': if (e.on) this.cameras.main.flash(220, 255, 230, 160); break;
+      case 'woof': voice('woof', 2); this.woofT = 0; this.cameras.main.shake(140, 0.004); break;
+      case 'hero': if (e.on) { this.cameras.main.flash(220, 255, 230, 160); voice('herotime', 3); } break;
       case 'float': { const o = this.add.text(e.x, e.y, e.text, { fontFamily: FONT, fontSize: '15px', fontStyle: '700', color: '#b8741a' }).setOrigin(0.5).setDepth(8); this.floats.push({ o, life: 0.5 }); break; }
-      case 'treat': { const i = this.treatSprites.findIndex(s => s.x === e.x && Math.abs((s.getData('y0') ?? s.y) - e.y) < 1); if (i >= 0) { this.treatSprites[i].destroy(); this.treatSprites.splice(i, 1); } this.puff(e.x, e.y, 0xffd23f, 4, 80); break; }
+      case 'treat': { const i = this.treatSprites.findIndex(s => s.x === e.x && Math.abs((s.getData('y0') ?? s.y) - e.y) < 1); if (i >= 0) { this.treatSprites[i].destroy(); this.treatSprites.splice(i, 1); } this.puff(e.x, e.y, 0xffd23f, 4, 80); if (this.time0 - this.lastYum > 7 && Math.random() < 0.5) { this.lastYum = this.time0; voice('yum'); } break; }
       case 'pickup': { const s = this.pickupSprites.splice(e.i, 1)[0]; s?.destroy(); break; }
       case 'respawn': this.cam = clamp(S.P.x - this.lay.viewW * 0.35, 0, Math.max(0, S.L.width - this.lay.viewW)); break;
       case 'clear': this.finish('clear'); break;
@@ -203,6 +208,7 @@ export class GameScene extends Phaser.Scene {
 
   private finish(kind: 'clear' | 'over') {
     this.ended = kind; const S = this.sim, n = S.L.n;
+    this.prevBest = Math.max(Save.data.levelBest[n] || 0);
     sfx(kind);
     if (kind === 'clear') {
       Save.data.unlocked = Math.max(Save.data.unlocked, n + 1);
@@ -212,7 +218,22 @@ export class GameScene extends Phaser.Scene {
     }
     if (S.score > Save.data.best) Save.data.best = S.score;
     Save.write();
-    this.events.emit('ended', kind, S.score);
+    if (kind === 'clear') this.finale();
+    else { voice('ooohnooo', 5); this.time.delayedCall(900, () => this.events.emit('ended', kind, S.score)); }
+  }
+
+  /** Zero Chill Finale, part 1 (world): flag stamp flash + victory zoomies. Hud does the confetti, banner and results. */
+  private finale() {
+    const S = this.sim, P = S.P;
+    this.cameras.main.flash(180, 255, 246, 220);
+    if (this.flag) { this.tweens.add({ targets: this.flag, scaleX: K * 1.25, scaleY: K * 1.25, duration: 140, yoyo: true, ease: 'Sine.out' }); this.puff(this.flag.x, FLOOR_Y - 60, 0xffd23f, 16, 220); }
+    this.zoom.on = true; let last = 0;
+    this.tweens.addCounter({ from: 0, to: 1, duration: 1600, ease: 'Sine.inOut', onUpdate: (tw) => {
+      const q = tw.getValue() ?? 0, dx = -Math.sin(q * Math.PI * 2) * 170 * (1 - q * 0.25);
+      this.zoom.face = dx < last ? -1 : 1; last = dx; this.zoom.dx = dx;
+      if (Math.random() < 0.35) this.particles.push({ x: P.x + P.w / 2 + dx, y: P.y + P.h - 4, vx: -this.zoom.face * 60, vy: -40, life: 0.4, max: 0.4, color: 0xffffff, r: 4 + Math.random() * 3 });
+    }, onComplete: () => { this.zoom.on = false; this.zoom.dx = 0; } });
+    this.events.emit('finale', { paws: Math.max(1, P.paws), score: S.score });
   }
 
   private burst(x: number, y: number, text: string) {
@@ -258,9 +279,10 @@ export class GameScene extends Phaser.Scene {
     if (pose === 'idle') frame = 'z_idle_' + (Math.floor((tm * 9) / (Math.PI * 2) * PANT_FRAMES) % PANT_FRAMES);
     else if (pose === 'run') frame = `z_${cp}_run_${Math.floor(((P.runT * 22) % (Math.PI * 2)) / (Math.PI * 2) * RUN_FRAMES) % RUN_FRAMES}`;
     else { const p = pose === 'glide' && !P.cape ? 'fall' : pose; frame = `z_${cp}_${p}_${P.cape ? Math.floor(tm / 0.11) % CAPE_FRAMES : 0}`; }
+    if (this.zoom.on) frame = `z_${cp}_run_${Math.floor(tm * 18) % RUN_FRAMES}`;
     this.player.setFrame(frame);
-    this.player.setPosition(P.x + P.w / 2, P.y + P.h);
-    this.player.setScale((pose === 'idle' ? 1 : P.facing) * K, K);
+    this.player.setPosition(P.x + P.w / 2 + (this.zoom.on ? this.zoom.dx : 0), P.y + P.h);
+    this.player.setScale((this.zoom.on ? this.zoom.face : pose === 'idle' ? 1 : P.facing) * K, K);
     this.player.setVisible(!(P.inv > 0 && Math.floor(tm * 16) % 2 === 0));
     // fx layer
     const g = this.fx; g.clear();

@@ -4,6 +4,7 @@ import { TUNE } from '../core/tune';
 import { Save } from '../core/save';
 import { ART_SCALE, PANT_FRAMES } from '../art/atlas';
 import { button, text, outlined, C } from '../ui';
+import { voice, chimeStep, tick as sfxTick } from '../audio/sfx';
 import type { GameScene } from './Game';
 
 const QUIPS = ['Strategic. Retreat.', 'That was a test.', 'All part of the plan.', 'I meant to do that.', 'The floor started it.', 'Tactical nap. Brb.'];
@@ -40,7 +41,8 @@ export class HudScene extends Phaser.Scene {
     if (this.bannerData) this.showBanner(this.bannerData.title, this.bannerData.sub);
     this.game0.events.on('pause-changed', (p: boolean) => (p ? this.showOverlay('paused') : this.hideOverlay()), this);
     this.game0.events.on('ended', (k: 'clear' | 'over') => this.showOverlay(k), this);
-    this.events.once('shutdown', () => { this.game0.events.off('pause-changed', undefined, this); this.game0.events.off('ended', undefined, this); });
+    this.game0.events.on('finale', (d: { paws: number; score: number }) => this.finale(d), this);
+    this.events.once('shutdown', () => { this.game0.events.off('pause-changed', undefined, this); this.game0.events.off('ended', undefined, this); this.game0.events.off('finale', undefined, this); });
     this.scale.on('resize', this.layout, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.layout, this));
   }
@@ -70,6 +72,71 @@ export class HudScene extends Phaser.Scene {
     this.bannerT = 2.6;
   }
 
+  // ------------------------------------------------------------ Zero Chill Finale (screen space)
+  private confetti(x: number, y: number, n: number, spread = 1) {
+    const cols = [0xb9e2c8, 0xf7b9a0, 0xffe08a, 0xc8b6e6, 0xa9d4f5, 0xd7262e];
+    for (let i = 0; i < n; i++) {
+      const paw = i % 3 === 0;
+      const o: Phaser.GameObjects.Components.Transform & Phaser.GameObjects.GameObject & { setAlpha: (a: number) => unknown } = paw
+        ? this.add.image(x, y, 'art', 'paw_white').setScale(0.5 * DPR / ART_SCALE).setTint(cols[i % cols.length])
+        : this.add.rectangle(x, y, 7 * DPR, 11 * DPR, cols[i % cols.length]).setAngle(Math.random() * 180);
+      (o as any).setDepth?.(30);
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6 * spread, v = (180 + Math.random() * 260) * DPR;
+      const vx = Math.cos(a) * v, vy = Math.sin(a) * v;
+      let t = 0; const life = 1.1 + Math.random() * 0.6;
+      const step = (_: number, d: number) => {
+        const dt = d / 1000; t += dt;
+        o.x += vx * dt * (1 - t / life * 0.6); o.y += (vy + 520 * DPR * t) * dt; o.rotation += dt * 6;
+        o.setAlpha(Math.max(0, 1 - Math.max(0, t - life * 0.6) / (life * 0.4)));
+        if (t >= life) { this.events.off('update', step); o.destroy(); }
+      };
+      this.events.on('update', step);
+    }
+  }
+
+  private finale(d: { paws: number; score: number }) {
+    const { width: w, height: h } = this.scale;
+    if (this.banner) { this.banner.destroy(); this.banner = undefined; }
+    // Zoomies Bonus: each paw left pops off the HUD into paw confetti, with a rising chime and +100
+    for (let i = 0; i < d.paws; i++) {
+      this.time.delayedCall(350 + i * 300, () => {
+        const src = this.paws[i]; if (!src) return;
+        const ghost = this.add.image(src.x, src.y, 'art', 'paw_red').setScale(src.scale).setDepth(31);
+        const tx = w * (0.38 + i * 0.12), ty = h * 0.42;
+        this.tweens.add({ targets: ghost, x: tx, y: ty, scale: src.scale * 2.2, duration: 260, ease: 'Back.out', onComplete: () => {
+          chimeStep(i, 'pop'); this.confetti(tx, ty, 14, 0.9);
+          const plus = outlined(this, tx, ty - 30 * DPR, '+100', 20, '#FFE08A').setDepth(32);
+          this.tweens.add({ targets: plus, y: plus.y - 40 * DPR, alpha: 0, duration: 800, onComplete: () => plus.destroy() });
+          ghost.destroy();
+        } });
+      });
+    }
+    // ZERO CHILL! felt banner bounces in with Zeemo's voice
+    const tBanner = 450 + d.paws * 300 + 250;
+    this.time.delayedCall(tBanner, () => {
+      const bw = Math.min(w * 0.8, 420 * DPR), bh = 74 * DPR;
+      const g = this.add.graphics();
+      // ribbon tails
+      g.fillStyle(0xa81d24, 1);
+      g.fillTriangle(-bw / 2 - 34 * DPR, -bh * 0.1, -bw / 2 + 6 * DPR, -bh * 0.1, -bw / 2 - 14 * DPR, bh * 0.25);
+      g.fillTriangle(-bw / 2 - 34 * DPR, bh * 0.6, -bw / 2 + 6 * DPR, bh * 0.6, -bw / 2 - 14 * DPR, bh * 0.25);
+      g.fillTriangle(bw / 2 + 34 * DPR, -bh * 0.1, bw / 2 - 6 * DPR, -bh * 0.1, bw / 2 + 14 * DPR, bh * 0.25);
+      g.fillTriangle(bw / 2 + 34 * DPR, bh * 0.6, bw / 2 - 6 * DPR, bh * 0.6, bw / 2 + 14 * DPR, bh * 0.25);
+      g.fillStyle(0x0a0f2a, 0.25); g.fillRoundedRect(-bw / 2 + 3 * DPR, -bh / 2 + 6 * DPR, bw, bh, 18 * DPR);
+      g.fillStyle(C.paper, 1); g.fillRoundedRect(-bw / 2 - 5 * DPR, -bh / 2 - 5 * DPR, bw + 10 * DPR, bh + 10 * DPR, 22 * DPR);
+      g.fillStyle(C.red, 1); g.fillRoundedRect(-bw / 2, -bh / 2, bw, bh, 18 * DPR);
+      g.lineStyle(2 * DPR, 0xfff3df, 0.9);
+      for (let x = -bw / 2 + 14 * DPR; x < bw / 2 - 14 * DPR; x += 14 * DPR) { g.lineBetween(x, -bh / 2 + 7 * DPR, x + 7 * DPR, -bh / 2 + 7 * DPR); g.lineBetween(x, bh / 2 - 7 * DPR, x + 7 * DPR, bh / 2 - 7 * DPR); }
+      const t = outlined(this, 0, 2 * DPR, 'ZERO CHILL!', 40, '#FFF3DC');
+      const ban = this.add.container(w / 2, h * 0.3, [g, t]).setDepth(33).setScale(0.2).setAngle(-8);
+      this.tweens.add({ targets: ban, scale: 1, angle: -3, duration: 520, ease: 'Back.out' });
+      this.tweens.add({ targets: ban, y: ban.y - 6 * DPR, duration: 600, yoyo: true, repeat: 2, ease: 'Sine.inOut', delay: 520 });
+      voice('zerochill', 6); chimeStep(4, 'pop');
+      this.confetti(w * 0.25, h * 0.35, 18, 0.8); this.confetti(w * 0.75, h * 0.35, 18, 0.8);
+      this.time.delayedCall(1700, () => { this.tweens.add({ targets: ban, alpha: 0, scale: 0.8, duration: 250, onComplete: () => ban.destroy() }); this.game0.events.emit('ended', 'clear', d.score); });
+    });
+  }
+
   private hideOverlay() { this.overlay?.destroy(); this.overlay = undefined; }
   private showOverlay(kind: 'paused' | 'clear' | 'over') {
     this.hideOverlay();
@@ -95,7 +162,33 @@ export class HudScene extends Phaser.Scene {
       const quip = (win ? WIN_QUIPS : QUIPS)[Math.floor(Math.random() * (win ? WIN_QUIPS.length : QUIPS.length))];
       items.push(text(this, px, top + 40 * DPR, win ? 'LEVEL CLEAR!' : 'GAME OVER', 30, win ? '#2a7de1' : '#d7262e'));
       items.push(text(this, px, top + 78 * DPR, '"' + quip + '"', 16, '#5a3a2a'), z);
-      items.push(text(this, px, by - 46 * DPR, 'Score ' + G.sim.score + '   ·   Best ' + Save.data.best, 15));
+      const scoreT = text(this, px, by - 46 * DPR, 'Score 0   ·   Best ' + Save.data.best, 15);
+      items.push(scoreT);
+      if (win) {
+        // 3 paw slots; earned paws stamp in one by one, then the score counts up
+        const earned = Math.max(1, G.sim.P.paws), py0 = top + 112 * DPR * (ph / (300 * DPR));
+        z.y += 18 * DPR; z.setScale(1.2 * DPR / ART_SCALE);
+        for (let i = 0; i < 3; i++) {
+          const x = px + (i - 1) * 46 * DPR, slot = this.add.image(x, py0, 'art', 'paw_empty').setScale(1.15 * DPR / ART_SCALE).setTint(0xb7a58f);
+          items.push(slot);
+          if (i < earned) this.time.delayedCall(350 + i * 380, () => {
+            const p = this.add.image(x, py0, 'art', 'paw_red').setScale(3 * DPR / ART_SCALE).setAlpha(0).setDepth(40);
+            this.overlay?.add(p);
+            this.tweens.add({ targets: p, scale: 1.25 * DPR / ART_SCALE, alpha: 1, duration: 220, ease: 'Back.in', onComplete: () => {
+              chimeStep(i, 'stamp'); this.cameras.main.shake(90, 0.004); this.confetti(x, py0, 8, 0.7);
+              if (i === 2) voice('yesss', 6);
+            } });
+          });
+        }
+        const total = G.sim.score, best = Save.data.best, isNew = total > G.prevBest;
+        const c = { v: 0 }; let lastTick = 0;
+        this.tweens.add({ targets: c, v: total, delay: 450 + earned * 380, duration: 900, ease: 'Cubic.out', onUpdate: () => {
+          scoreT.setText('Score ' + Math.round(c.v) + '   ·   Best ' + best);
+          if (this.time.now - lastTick > 60) { lastTick = this.time.now; sfxTick(); }
+        }, onComplete: () => {
+          if (isNew) { const nb = outlined(this, px + pw / 2 - 72 * DPR, by - 72 * DPR, 'NEW BEST!', 14, '#FFE08A').setAngle(8).setScale(0.3); this.overlay?.add(nb); this.tweens.add({ targets: nb, scale: 1, duration: 300, ease: 'Back.out' }); }
+        } });
+      } else scoreT.setText('Score ' + G.sim.score + '   ·   Best ' + Save.data.best);
       const again = () => { this.scene.stop(); G.scene.restart({ level: win ? n + 1 : n }); };
       items.push(button(this, px - pw / 2 + 20 * DPR + (bw * DPR) / 2, by, bw, 48, win ? 'Next level' : 'Play again', again));
       items.push(button(this, px + pw / 2 - 20 * DPR - (bw * DPR) / 2, by, bw, 48, 'Journey', toJourney, C.paper));
