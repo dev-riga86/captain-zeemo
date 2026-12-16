@@ -35,7 +35,7 @@ export class GameScene extends Phaser.Scene {
   private woofT = 9;
   private floats: { o: Phaser.GameObjects.Text; life: number }[] = [];
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
-  private zoom = { on: false, dx: 0, face: 1 };
+  private zoom = { on: false, dx: 0, dy: 0, face: 1, falling: false };
   private lastYum = -99;
   prevBest = 0;
 
@@ -93,7 +93,7 @@ export class GameScene extends Phaser.Scene {
     this.events.once('shutdown', () => this.scale.off('resize', this.applyLayout, this));
     this.scene.launch('Hud', { banner: { title: 'Level ' + L.n, sub: MUTATOR_TEXT[L.mutator] } });
     this.scene.bringToTop('Hud');
-    this.zoom = { on: false, dx: 0, face: 1 }; this.lastYum = -99;
+    this.zoom = { on: false, dx: 0, dy: 0, face: 1, falling: false }; this.lastYum = -99;
     this.time.delayedCall(700, () => voice('letsgo'));
     (window as any).__zeemo.scene = this;
     this.checkOrientation();
@@ -227,12 +227,20 @@ export class GameScene extends Phaser.Scene {
     const S = this.sim, P = S.P;
     this.cameras.main.flash(180, 255, 246, 220);
     if (this.flag) { this.tweens.add({ targets: this.flag, scaleX: K * 1.25, scaleY: K * 1.25, duration: 140, yoyo: true, ease: 'Sine.out' }); this.puff(this.flag.x, FLOOR_Y - 60, 0xffd23f, 16, 220); }
-    this.zoom.on = true; let last = 0;
-    this.tweens.addCounter({ from: 0, to: 1, duration: 1600, ease: 'Sine.inOut', onUpdate: (tw) => {
+    // If Zeemo touched the flag mid-jump, land him on the floor first so the zoomies are on the ground, not in the air.
+    const drop = Math.max(0, FLOOR_Y - (P.y + P.h));
+    this.zoom.on = true; this.zoom.face = P.facing; let last = 0;
+    if (drop > 2) {
+      this.zoom.falling = true;
+      this.tweens.addCounter({ from: 0, to: drop, duration: Math.min(420, 140 + drop * 0.9), ease: 'Quad.in',
+        onUpdate: (tw) => { this.zoom.dy = tw.getValue() ?? 0; },
+        onComplete: () => { this.zoom.falling = false; this.puff(P.x + P.w / 2, FLOOR_Y - 6, 0xffffff, 8, 120); } });
+    }
+    this.tweens.addCounter({ from: 0, to: 1, duration: 1600, delay: drop > 2 ? Math.min(420, 140 + drop * 0.9) : 0, ease: 'Sine.inOut', onUpdate: (tw) => {
       const q = tw.getValue() ?? 0, dx = -Math.sin(q * Math.PI * 2) * 170 * (1 - q * 0.25);
       this.zoom.face = dx < last ? -1 : 1; last = dx; this.zoom.dx = dx;
-      if (Math.random() < 0.35) this.particles.push({ x: P.x + P.w / 2 + dx, y: P.y + P.h - 4, vx: -this.zoom.face * 60, vy: -40, life: 0.4, max: 0.4, color: 0xffffff, r: 4 + Math.random() * 3 });
-    }, onComplete: () => { this.zoom.on = false; this.zoom.dx = 0; } });
+      if (Math.random() < 0.35) this.particles.push({ x: P.x + P.w / 2 + dx, y: P.y + P.h + this.zoom.dy - 4, vx: -this.zoom.face * 60, vy: -40, life: 0.4, max: 0.4, color: 0xffffff, r: 4 + Math.random() * 3 });
+    }, onComplete: () => { P.y += this.zoom.dy; if (this.zoom.dy > 0 || P.y + P.h >= FLOOR_Y - 2) { P.onGround = true; P.vy = 0; } this.zoom.on = false; this.zoom.dx = 0; this.zoom.dy = 0; } });
     this.events.emit('finale', { paws: Math.max(1, P.paws), score: S.score });
   }
 
@@ -279,14 +287,15 @@ export class GameScene extends Phaser.Scene {
     if (pose === 'idle') frame = 'z_idle_' + (Math.floor((tm * 9) / (Math.PI * 2) * PANT_FRAMES) % PANT_FRAMES);
     else if (pose === 'run') frame = `z_${cp}_run_${Math.floor(((P.runT * 22) % (Math.PI * 2)) / (Math.PI * 2) * RUN_FRAMES) % RUN_FRAMES}`;
     else { const p = pose === 'glide' && !P.cape ? 'fall' : pose; frame = `z_${cp}_${p}_${P.cape ? Math.floor(tm / 0.11) % CAPE_FRAMES : 0}`; }
-    if (this.zoom.on) frame = `z_${cp}_run_${Math.floor(tm * 18) % RUN_FRAMES}`;
+    if (this.zoom.on) frame = this.zoom.falling ? `z_${cp}_fall_0` : `z_${cp}_run_${Math.floor(tm * 18) % RUN_FRAMES}`;
     this.player.setFrame(frame);
-    this.player.setPosition(P.x + P.w / 2 + (this.zoom.on ? this.zoom.dx : 0), P.y + P.h);
+    this.player.setPosition(P.x + P.w / 2 + (this.zoom.on ? this.zoom.dx : 0), P.y + P.h + (this.zoom.on ? this.zoom.dy : 0));
     this.player.setScale((this.zoom.on ? this.zoom.face : pose === 'idle' ? 1 : P.facing) * K, K);
     this.player.setVisible(!(P.inv > 0 && Math.floor(tm * 16) % 2 === 0));
     // fx layer
     const g = this.fx; g.clear();
-    if (P.onGround && this.player.visible) { g.fillStyle(0x3c1e14, 0.18); g.fillEllipse(P.x + P.w / 2, P.y + P.h, 40, 8); }
+    if (this.zoom.on && !this.zoom.falling) { g.fillStyle(0x3c1e14, 0.18); g.fillEllipse(P.x + P.w / 2 + this.zoom.dx, FLOOR_Y, 40, 8); }
+    else if (P.onGround && this.player.visible) { g.fillStyle(0x3c1e14, 0.18); g.fillEllipse(P.x + P.w / 2, P.y + P.h, 40, 8); }
     for (const e of L.enemies) if (e.slowT > 0 && !e.dead) {
       const cx = e.x + e.w / 2, cy = e.y - 8; g.lineStyle(2, 0x3c8cf0, 0.85);
       for (let i = 0; i < 3; i++) { const a = tm * 3 + i * 2.1; g.beginPath(); g.arc(cx + Math.cos(a) * 14, cy + Math.sin(a) * 4, 4, 0, Math.PI * 1.5); g.strokePath(); }
