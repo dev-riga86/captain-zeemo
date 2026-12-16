@@ -7,6 +7,9 @@ Who proposed it: (R) = Ritu, (C) = Claude. Last updated: 15 Dec 2026 (#18, #19, 
 
 
 
+- [ ] **#35 Sound effects under Zeemo's voice lines** (R, 16 Dec). Make the raw voice lines catchier: Let's go + rising whoosh, Yum + crunchy chomp + sparkle, Woof + soft boom under the echo, Hero time + cape whoosh + fanfare hit, Uh-oh + slide whistle down, Oooh nooo + wah-wah sad horn, Zero Chill + drum roll + cymbal sparkle, Yesss + rising chime. Ritu chose code-made first (0 cr), upgrade weak ones with generated SFX later. Built 16 Dec (commit f3b0505), waiting for Ritu's listen.
+- [ ] **#36 Felt paw-stamp flag** (R, 16 Dec). Placeholder flag looks weird. Proposal: stitched pastel felt pennant on a wooden dowel with a felt bone topper, 2 states (plain / stamped with Zeemo's red paw print), wave in code. 1 HF image ~2 cr. Waiting for Ritu.
+
 ## Approved
 - [x] **#33 Zeemo voice lines** (R, 15 Dec). 8 lines in Zeemo's own channel voice (Seed Audio with Ritu's 61 s reference clip, no clone needed): Let's go, Yum, Woof, Hero time, Uh-oh, Oooh nooo, Zero Chill, Yesss. 0.8 cr. Files in assets/audio/voice (masters in art-source/audio/voice). Ritu loved the tests. Wired into gameplay 16 Dec. Dog sounds: CC0 (Freesound) or own recordings, not Epidemic (licence doesn't cover games).
 - [x] **#22 Zeemo-head app icon** (R, approved 15 Dec to draw in code). Replace L1's round red badge with red felt cut in the silhouette of Zeemo's head (from the approved L2 logo), white paper edge, bow tie at the chin, with only stylised CAPTAIN ZEEMO wording inside (no paw print or face). Tiny favicon drops the words. L2 stays the brand badge. Code first (0 cr), HF fallback about 2 cr; code version A-007 rejected ("red cauliflower"); Higgsfield pass A-007b generated 15 Dec (2 cr). Ritu then suggested Zeemo's A-004 face in a circle with a CAPTAIN ZEEMO badge below the bow tie: 0-cr A-007c made and APPROVED 15 Dec, all icon sizes exported.
