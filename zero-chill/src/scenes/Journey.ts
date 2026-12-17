@@ -5,6 +5,7 @@ import { button, text, C } from '../ui';
 import { unlockAudio, sfx } from '../audio/sfx';
 import { AVATARS } from '../welcome';
 import { PANT_FRAMES, RUN_FRAMES, ART_SCALE } from '../art/atlas';
+import { FELT, IDLE_SEQ, hasFelt } from '../art/felt';
 
 // Journey map (ideas #19 + #25 + Ritu's 15 Dec notes): the landing hub.
 // - Stage 1 = Living Room, levels 1-30, numbers only (no names)
@@ -72,7 +73,8 @@ export class JourneyScene extends Phaser.Scene {
     const nd0 = this.nodes[seen - 1];
     z.setPosition(nd0.x, nd0.y - this.R * 0.35);
     let t = 0;
-    this.events.on('update', (_: number, dt: number) => { t += dt / 1000; if (!this.running) z.setFrame('z_idle_' + (Math.floor(t * 9 / (Math.PI * 2) * PANT_FRAMES) % PANT_FRAMES)); });
+    this.felt = hasFelt(this);
+    this.events.on('update', (_: number, dt: number) => { t += dt / 1000; if (!this.running) this.idleFrame(z, t); });
     cam.centerOn(z.x, z.y);
     if (cur > seen) {
       Save.data.seenUnlocked = cur; Save.write();
@@ -349,25 +351,35 @@ export class JourneyScene extends Phaser.Scene {
         z.setFlipX(goingUp ? !faceR : faceR).setScale(sc);
         z.y -= Math.abs(Math.sin(clock / 95 * Math.PI / 2)) * 3 * DPR * f;
       } else {
-        if (Math.abs(dx) > 0.05) z.setScale((dx >= 0 ? 1 : -1) * K, K);
-        z.setFrame('z_n_run_' + (Math.floor(clock / 55) % RUN_FRAMES));
+        const fk = this.felt ? K * 220 / 263 : K;
+        if (Math.abs(dx) > 0.05) z.setScale((dx >= 0 ? 1 : -1) * fk, fk);
+        if (this.felt) z.setTexture(FELT.run.key, Math.floor(clock / 55) % 8).setOrigin(0.5, FELT.run.oy);
+        else z.setFrame('z_n_run_' + (Math.floor(clock / 55) % RUN_FRAMES));
       }
       if (idx >= pts.length - 1) {
         this.events.off('update', onUpdate);
         trail.remove();
         const end = pts[pts.length - 1];
         sfx('jump');
-        if (p34) z.setFlipX(false).setTexture('art', 'z_n_jump_0').setScale(K);
-        z.setFrame('z_n_jump_0');
+        if (this.felt) z.setFlipX(false).setTexture(FELT.poses.key, 1).setOrigin(0.5, FELT.poses.oy).setScale(Math.sign(z.scaleX || 1) * K * 220 / 264, K * 220 / 264);
+        else { if (p34) z.setFlipX(false).setTexture('art', 'z_n_jump_0').setScale(K); z.setFrame('z_n_jump_0'); }
         this.tweens.addCounter({ from: 0, to: 1, duration: 420, ease: 'Sine.inOut', onUpdate: (tw) => {
           const q = tw.getValue() ?? 0; z.x = end.x; z.y = end.y - this.R * 0.35 * q - Math.sin(Math.PI * q) * 30 * DPR;
         }, onComplete: () => {
-          z.setScale(K); this.running = false; cam.stopFollow();
+          z.setScale(K); if (!this.felt) z.setTexture('art', 'z_idle_0'); this.running = false; cam.stopFollow();
           if (onDone) onDone(); else this.celebrate(this.nodes[to - 1]);
         } });
       }
     };
     this.events.on('update', onUpdate);
+  }
+
+  private felt = false;
+  /** Sitting / panting Zeemo (felt sheet when loaded, else the code-drawn placeholder). */
+  private idleFrame(z: Phaser.GameObjects.Sprite, t: number) {
+    const K = 1.05 * DPR / ART_SCALE;
+    if (this.felt) { z.setTexture(FELT.idle.key, IDLE_SEQ[Math.floor(t * 5) % IDLE_SEQ.length]).setOrigin(0.5, FELT.idle.oy); z.setScale(K * 160 / 264); }
+    else z.setFrame('z_idle_' + (Math.floor(t * 9 / (Math.PI * 2) * PANT_FRAMES) % PANT_FRAMES));
   }
 
   private celebrate(nd: Node) {

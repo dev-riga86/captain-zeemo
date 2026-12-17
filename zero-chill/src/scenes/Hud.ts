@@ -3,6 +3,7 @@ import { DPR, computeLayout } from '../layout';
 import { TUNE } from '../core/tune';
 import { Save, fmtTime } from '../core/save';
 import { ART_SCALE, PANT_FRAMES } from '../art/atlas';
+import { FELT, IDLE_SEQ, hasFelt } from '../art/felt';
 import { button, text, outlined, C } from '../ui';
 import { voice, chimeStep, tick as sfxTick } from '../audio/sfx';
 import type { GameScene } from './Game';
@@ -153,7 +154,10 @@ export class HudScene extends Phaser.Scene {
     const items: Phaser.GameObjects.GameObject[] = [dim, card];
     const top = py - ph / 2, bw = (pw / DPR - 60) / 2, by = py + ph / 2 - 40 * DPR;
     const z = this.add.sprite(px, top + 178 * DPR * (ph / (300 * DPR)), 'art', 'z_idle_0').setScale(1.6 * DPR / ART_SCALE);
-    let t = 0; const tick = (_: number, d: number) => { t += d / 1000; if (z.active) z.setFrame('z_idle_' + (Math.floor((t * 9) / (Math.PI * 2) * PANT_FRAMES) % PANT_FRAMES)); };
+    const felt = hasFelt(this);
+    let t = 0; const tick = (_: number, d: number) => { t += d / 1000; if (!z.active) return;
+      if (felt) z.setFrame(IDLE_SEQ[Math.floor(t * 5) % IDLE_SEQ.length]);
+      else z.setFrame('z_idle_' + (Math.floor((t * 9) / (Math.PI * 2) * PANT_FRAMES) % PANT_FRAMES)); };
     this.events.on('update', tick); z.once('destroy', () => this.events.off('update', tick));
     const toJourney = () => { this.scene.stop('Game'); this.scene.start('Journey'); };
     if (kind === 'paused') {
@@ -176,7 +180,7 @@ export class HudScene extends Phaser.Scene {
       if (win) {
         // 3 paw slots; earned paws stamp in one by one, then the score counts up
         const earned = Math.max(1, G.sim.P.paws), py0 = top + 112 * DPR * (ph / (300 * DPR));
-        z.y += 4 * DPR; z.setScale(1.1 * DPR / ART_SCALE);
+        z.y += 16 * DPR; z.setScale(1.0 * DPR / ART_SCALE);
         for (let i = 0; i < 3; i++) {
           const x = px + (i - 1) * 46 * DPR, slot = this.add.image(x, py0, 'art', 'paw_empty').setScale(1.15 * DPR / ART_SCALE).setTint(0xb7a58f);
           items.push(slot);
@@ -207,6 +211,7 @@ export class HudScene extends Phaser.Scene {
       items.push(button(this, px - pw / 2 + 20 * DPR + (bw * DPR) / 2, by, bw, 48, next ? 'Next level' : 'Play again', again));
       items.push(button(this, px + pw / 2 - 20 * DPR - (bw * DPR) / 2, by, bw, 48, 'Journey', toJourney, C.paper));
     }
+    if (felt) z.setTexture(FELT.idle.key, 0).setOrigin(0.5, 0.925).setScale(z.scaleX * 160 / 264);
     this.overlay = this.add.container(0, 0, items);
   }
 

@@ -6,6 +6,7 @@ import { Save, dayKey, yesterdayKey } from '../core/save';
 import { computeLayout, Layout } from '../layout';
 import { ART_SCALE, RUN_FRAMES, CAPE_FRAMES, PANT_FRAMES, FLAG_FRAMES, PROP_SCALE } from '../art/atlas';
 import { PALS } from '../art/draw';
+import { FELT, POSE_IDX, CAPE_IDX, IDLE_SEQ, ZS, IDLE_S, CAR_S, VAC_S, HELI_S, hasFelt } from '../art/felt';
 import { sfx, unlockAudio, voice } from '../audio/sfx';
 import { FONT } from '../ui';
 import { isPortrait, showRotate, hideRotate } from '../rotate';
@@ -35,7 +36,7 @@ export class GameScene extends Phaser.Scene {
   private woofT = 9;
   private floats: { o: Phaser.GameObjects.Text; life: number }[] = [];
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
-  runTime = 0; prevTime = 0; speedBonus = 0;
+  runTime = 0; prevTime = 0; speedBonus = 0; private felt = false;
   private zoom = { on: false, dx: 0, dy: 0, face: 1, falling: false };
   private lastYum = -99;
   prevBest = 0;
@@ -46,6 +47,7 @@ export class GameScene extends Phaser.Scene {
 
   create() {
     this.sim = new Sim(this.level, this.mode, this.seed);
+    this.felt = hasFelt(this);
     this.cam = 0; this.time0 = 0; this.paused = false; this.ended = null;
     this.tint = undefined; this.flag = undefined;
     this.bursts = []; this.particles = []; this.rings = []; this.floats = []; this.enemySprites = []; this.treatSprites = []; this.pickupSprites = []; this.zzz = [];
@@ -326,6 +328,21 @@ export class GameScene extends Phaser.Scene {
         s.setRotation(on && e.chasing ? Math.sin(tm * 30) * 0.02 : 0);
         if (!on) { z.setVisible(true); z.setPosition(e.x + e.w / 2 + 12, e.y - 22 - Math.sin(tm * 3) * 4); }
       }
+      if (this.felt) {
+        // felt sheets face left: flip when moving right
+        if (e.type === 'pigeon') {
+          s.setTexture(FELT.heli.key, e.state === 'dive' ? 5 : e.state === 'rise' ? 4 : Math.floor(tm * 14) % 4).setOrigin(0.5, 0.5);
+          s.setScale(-(e.face || 1) * HELI_S, HELI_S);
+        } else if (e.type === 'car') {
+          const winding = (e.offT ?? 0) > 0;
+          s.setTexture(FELT.car.key, winding ? 4 + (Math.floor(tm * 6) % 2) : ((Math.floor(e.x / 9) % 4) + 4) % 4).setOrigin(0.5, FELT.car.oy);
+          s.setScale((e.face === 1 ? -1 : 1) * CAR_S, CAR_S);
+        } else if (e.type === 'vacuum') {
+          const on = (e.offT ?? 0) <= 0;
+          s.setTexture(FELT.vac.key, on ? Math.floor(tm * 12 / (Math.PI * 2) * 4) % 4 : 4).setOrigin(0.5, FELT.vac.oy);
+          s.setScale(((e.face || -1) === 1 ? -1 : 1) * VAC_S, VAC_S);
+        }
+      }
     });
     // player
     const pose = S.pose();
@@ -336,10 +353,22 @@ export class GameScene extends Phaser.Scene {
     else if (pose === 'slide') frame = `z_${cp}_run_3`; // placeholder belly-slide: squashed run frame (felt slide pose coming)
     else { const p = pose === 'glide' && !P.cape ? 'fall' : pose; frame = `z_${cp}_${p}_${P.cape ? Math.floor(tm / 0.11) % CAPE_FRAMES : 0}`; }
     if (this.zoom.on) frame = this.zoom.falling ? `z_${cp}_fall_0` : `z_${cp}_run_${Math.floor(tm * 18) % RUN_FRAMES}`;
+    if (this.felt) {
+      const zp = this.zoom.on ? (this.zoom.falling ? 'fall' : 'run') : pose;
+      let f: { key: string; oy: number } = FELT.poses, fr = 0, sc = ZS;
+      if (zp === 'idle') { f = FELT.idle; fr = IDLE_SEQ[Math.floor(tm * 5) % IDLE_SEQ.length]; sc = IDLE_S; }
+      else if (zp === 'run') { f = P.cape ? FELT.crun : FELT.run; fr = this.zoom.on ? Math.floor(tm * 18) % 8 : Math.floor(((P.runT * 22) % (Math.PI * 2)) / (Math.PI * 2) * 8) % 8; }
+      else if (P.cape) { f = FELT.cposes; fr = CAPE_IDX[zp] ?? 0; }
+      else { f = FELT.poses; fr = POSE_IDX[zp === 'glide' ? 'fall' : zp] ?? 0; }
+      this.player.setTexture(f.key, fr).setOrigin(0.5, f.oy);
+      this.player.setPosition(P.x + P.w / 2 + (this.zoom.on ? this.zoom.dx : 0), P.y + P.h + (this.zoom.on ? this.zoom.dy : 0));
+      this.player.setScale((this.zoom.on ? this.zoom.face : zp === 'idle' ? 1 : P.facing) * sc, sc);
+    } else {
     this.player.setFrame(frame);
     this.player.setPosition(P.x + P.w / 2 + (this.zoom.on ? this.zoom.dx : 0), P.y + P.h + (this.zoom.on ? this.zoom.dy : 0));
     const sl = pose === 'slide' && !this.zoom.on;
     this.player.setScale((this.zoom.on ? this.zoom.face : pose === 'idle' ? 1 : P.facing) * K * (sl ? 1.15 : 1), K * (sl ? 0.58 : 1));
+    }
     this.player.setVisible(!(P.inv > 0 && Math.floor(tm * 16) % 2 === 0));
     // fx layer
     const g = this.fx; g.clear();

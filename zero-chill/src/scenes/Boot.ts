@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { bakeAtlas } from '../art/atlas';
+import { loadFelt } from '../art/felt';
 
 export class BootScene extends Phaser.Scene {
   constructor() { super('Boot'); }
@@ -11,6 +12,7 @@ export class BootScene extends Phaser.Scene {
     this.load.image('bg_tall', '/shared/backgrounds/diorama-tall.webp');
     this.load.image('road_felt', '/shared/ui/road-felt.webp');
     this.load.spritesheet('zrun34', '/shared/ui/zeemo-run-34.webp', { frameWidth: 227, frameHeight: 200 });
+    loadFelt(this.load);
     for (const c of ['dough', 'whole', 'bitten']) this.load.image('cookie_' + c, '/shared/ui/cookie-' + c + '.webp');
   }
   create() {
