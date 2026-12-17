@@ -217,6 +217,23 @@ export class Sim {
         }
         const vx = e.vx, vy = e.vy; e.vx *= sp; e.vy *= sp; this.moveBody(e, dt);
         e.vx = e.hitWall ? -vx : vx; e.vy = e.onGround ? 0 : vy;
+      } else if (e.type === 'car') {
+        // wind-up toy car: drives, runs out of wind, re-winds (key spins), turns at walls and edges
+        if (e.offT! > 0) { e.offT! -= dt * sp; e.vx *= 0.85; }
+        else {
+          e.hopT! -= dt * sp;
+          const wind = clamp(e.hopT! / 0.8, 0.35, 1);
+          e.vx = e.dir! * 130 * wind * sp;
+          if (e.hopT! <= 0) { e.offT = 0.7; e.hopT = 2.2 + Math.random() * 1.2; }
+        }
+        e.vy += TUNE.gravity * G * dt;
+        if (e.onGround && Math.abs(e.vx) > 1) {
+          const ac = Math.floor((e.vx > 0 ? e.x + e.w + 2 : e.x - 2) / T), br = Math.floor((e.y + e.h + 2) / T);
+          if (this.tileAt(ac, br) === '.') { e.dir! *= -1; e.vx = 0; }
+        }
+        this.moveBody(e, dt);
+        if (e.hitWall) e.dir! *= -1;
+        e.face = e.dir!;
       } else if (e.type === 'vacuum') {
         if (e.offT! > 0) { e.offT! -= dt; e.vx *= 0.9; e.chasing = false; }
         else {
@@ -279,7 +296,7 @@ export class Sim {
           if (e.type === 'vacuum') { e.offT = 3.5; this.ev({ k: 'burst', x: cx, y: cy - 40, text: 'SAT ON IT!', color: '#e3262f' }); }
           else {
             e.dead = true; e.deadT = 0.4;
-            this.ev({ k: 'puff', x: cx, y: cy, color: e.type === 'pigeon' ? '#a7aebb' : '#3f9b4a', n: 10, sp: 160 });
+            this.ev({ k: 'puff', x: cx, y: cy, color: e.type === 'pigeon' ? '#a7aebb' : e.type === 'car' ? '#e3262f' : '#3f9b4a', n: 10, sp: 160 });
             this.ev({ k: 'burst', x: cx, y: cy - 30, text: 'POW!', color: '#e3262f' });
             this.ev({ k: 'stomp', e });
           }

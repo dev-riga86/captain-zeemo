@@ -21,7 +21,7 @@ const CHUNKS: Chunk[] = [
 const START: Chunk = { rows: ['............', '............', '..S.........', '############', '############'] };
 const END: Chunk = { rows: ['..o.o.o.....', '............', '......F.....', '############', '############'] };
 
-export type EnemyType = 'broccoli' | 'vacuum' | 'pigeon';
+export type EnemyType = 'broccoli' | 'vacuum' | 'pigeon' | 'car';
 export interface Body { x: number; y: number; w: number; h: number; vx: number; vy: number; onGround: boolean; hitWall?: number; groundTile?: string; }
 export interface Enemy extends Body {
   type: EnemyType; dead: boolean; deadT: number; slowT: number; t: number; face: number;
@@ -52,12 +52,16 @@ export function makeEnemy(type: EnemyType, c: number, r: number, low = false): E
   if (type === 'broccoli') { e.w = 30; e.h = 40; e.hopT = 0.6 + Math.random(); }
   if (type === 'vacuum') { e.w = 46; e.h = 62; e.dir = -1; e.offT = 0; e.chasing = false; }
   if (type === 'pigeon') { e.w = 34; e.h = 24; e.state = 'fly'; e.cool = 0; }
+  if (type === 'car') { e.w = 44; e.h = 28; e.dir = -1; e.hopT = 2 + Math.random(); e.offT = 0; }
   e.x = c * T + (T - e.w) / 2;
   e.y = type === 'pigeon' ? r * T + (T - e.h) / 2 : (r + 1) * T - e.h;
   if (low) { e.state = 'low'; e.y = FLOOR_Y - 22 - e.h; }
   e.hx = e.x; e.hy = e.y;
   return e;
 }
+
+/** Stage 1 (Living Room) ground enemy. The broccoli comes back in the Kitchen stage. */
+const GROUND: EnemyType = 'car';
 
 export function buildLevel(n: number, mode: Mode = 'story', seed = 0): Level {
   const story = mode === 'story' || mode === 'hard';
@@ -104,11 +108,11 @@ export function buildLevel(n: number, mode: Mode = 'story', seed = 0): Level {
       else if (s === '=') tiles[r2][X] = '=';
       else if (s === 'o') { if (rng() < (hard ? 0.6 : 0.88)) L.treats.push({ x: X * T + T / 2, y: r2 * T + T / 2 }); }
       else if (s === 'e' && X < 16) { /* keep the start calm */ }
-      else if (s === 'e') { if (hard || rng() < 0.55 + 0.12 * nE) L.enemies.push(makeEnemy(nE >= 2 && rng() < (hard ? 0.5 : 0.35) ? 'vacuum' : 'broccoli', X, r)); }
+      else if (s === 'e') { if (hard || rng() < 0.55 + 0.12 * nE) L.enemies.push(makeEnemy(nE >= 2 && rng() < (hard ? 0.5 : 0.35) ? 'vacuum' : GROUND, X, r)); }
       else if (s === 'f') { if (hard || rng() < 0.5 + 0.15 * nE) L.enemies.push(makeEnemy('pigeon', X, r2)); }
       else if (s === 'L' && X >= 16) L.enemies.push(makeEnemy('pigeon', X, r, true));
       else if (s === 'l' && X >= 16) { if (hard || rng() < 0.5 + 0.12 * nE) L.enemies.push(makeEnemy('pigeon', X, r, true)); }
-      else if (s === 'B') L.enemies.push(makeEnemy('broccoli', X, r));
+      else if (s === 'B') L.enemies.push(makeEnemy(GROUND, X, r));
       else if (s === 'V') L.enemies.push(makeEnemy('vacuum', X, r));
       else if (s === 'S') L.spawn = { x: X * T + 6, y: FLOOR_Y - 40 };
       else if (s === 'F') L.flag = { x: X * T + T / 2 };

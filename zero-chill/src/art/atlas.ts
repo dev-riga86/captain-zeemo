@@ -31,6 +31,7 @@ function frames(): Frame[] {
   const E = (o: any) => Object.assign({ x: 0, y: 0, w: 0, h: 0, face: 1, t: 0, onGround: true, offT: 0, chasing: false, state: 'fly' }, o);
   for (let i = 0; i < 4; i++) add(`pigeon_fly_${i}`, 70, 50, 35, 25, () => D.drawPigeon(E({ x: -17, y: -12, w: 34, h: 24, t: i * 0.087 })));
   add('pigeon_dive', 70, 60, 35, 30, () => D.drawPigeon(E({ x: -17, y: -12, w: 34, h: 24, state: 'dive' })));
+  for (let i = 0; i < 4; i++) add(`car_${i}`, 64, 50, 32, 44, () => D.drawToyCar(i * 0.8, i * Math.PI / 2));
   add('broc_ground', 50, 56, 25, 50, () => D.drawBroccoli(E({ x: -15, y: -40, w: 30, h: 40, onGround: true })));
   add('broc_air', 50, 60, 25, 54, () => D.drawBroccoli(E({ x: -15, y: -40, w: 30, h: 40, onGround: false })));
   for (let i = 0; i < 4; i++) add(`vac_on_${i}`, 90, 112, 45, 104, () => { D.setTime(i * 0.13); D.drawVacuum(E({ x: -23, y: -62, w: 46, h: 62, face: -1, offT: 0, chasing: true })); });

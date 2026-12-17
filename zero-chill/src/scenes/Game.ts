@@ -72,7 +72,7 @@ export class GameScene extends Phaser.Scene {
       if (p.type === 'bone') { im.setTint(0xffd23f).setScale(K * 1.15); if (Save.data.bones?.[L.n]) im.setAlpha(0.45); } return im; });
     // enemies
     for (const e of L.enemies) {
-      const s = this.add.sprite(0, 0, 'art', e.type === 'pigeon' ? 'pigeon_fly_0' : e.type === 'broccoli' ? 'broc_ground' : 'vac_on_0').setScale(K);
+      const s = this.add.sprite(0, 0, 'art', e.type === 'pigeon' ? 'pigeon_fly_0' : e.type === 'broccoli' ? 'broc_ground' : e.type === 'car' ? 'car_0' : 'vac_on_0').setScale(K);
       this.enemySprites.push(s);
       this.zzz.push(this.add.text(0, 0, 'z Z', { fontFamily: FONT, fontSize: '16px', fontStyle: '700', color: '#5b5fa8' }).setVisible(false));
     }
@@ -312,6 +312,11 @@ export class GameScene extends Phaser.Scene {
       if (e.type === 'pigeon') {
         if (e.state === 'dive') s.setFrame('pigeon_dive'); else s.setFrame('pigeon_fly_' + (Math.floor((e.t * 18) / (Math.PI * 2) * 4) % 4 + 4) % 4);
         s.setPosition(e.x + e.w / 2, e.y + e.h / 2); s.setScale((e.face || 1) * K, K);
+      } else if (e.type === 'car') {
+        const winding = (e.offT ?? 0) > 0;
+        s.setFrame('car_' + (Math.floor((winding ? tm * 10 : e.x / 9)) % 4 + 4) % 4);
+        s.setPosition(e.x + e.w / 2, e.y + e.h); s.setScale((e.face === -1 ? -1 : 1) * K, K);
+        s.setRotation(winding ? 0 : Math.sin(tm * 25) * 0.03);
       } else if (e.type === 'broccoli') {
         s.setFrame(e.onGround ? 'broc_ground' : 'broc_air'); s.setPosition(e.x + e.w / 2, e.y + e.h); s.setScale(K);
       } else {

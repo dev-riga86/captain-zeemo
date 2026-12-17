@@ -238,3 +238,17 @@ export function drawBurst(b) {
   ctx.restore();
 }
 
+
+/** Placeholder wind-up toy car (felt art coming). Origin = bottom centre. t = wheel spin, key = key angle. */
+export function drawToyCar(t = 0, key = 0) {
+  ctx.save();
+  paper(() => rr(-22, -24, 44, 18, 7), '#e3262f');
+  paper(() => rr(-12, -34, 22, 12, 5), '#ffe08a');
+  flat(() => rr(-8, -31, 7, 7, 2), '#a9d4f5'); flat(() => rr(1, -31, 7, 7, 2), '#a9d4f5');
+  flat(() => { circ(-18, -17, 2.2); circ(18, -17, 2.2); }, '#fffaf0');
+  for (const x of [-13, 13]) { paper(() => circ(x, -6, 6.5), '#1e2a5a'); ctx.save(); ctx.translate(x, -6); ctx.rotate(t); flat(() => rr(-1.2, -5, 2.4, 10, 1), '#fffaf0'); ctx.restore(); }
+  ctx.save(); ctx.translate(-23, -18); ctx.rotate(key);
+  flat(() => rr(-6, -1.5, 6, 3, 1), '#b8860b'); flat(() => { ell(-8, -4, 3, 4); ell(-8, 4, 3, 4); }, '#ffd23f');
+  ctx.restore();
+  ctx.restore();
+}
