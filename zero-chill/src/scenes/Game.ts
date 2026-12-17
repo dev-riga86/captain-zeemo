@@ -6,6 +6,8 @@ import { Save, dayKey, yesterdayKey } from '../core/save';
 import { computeLayout, Layout } from '../layout';
 import { ART_SCALE, RUN_FRAMES, CAPE_FRAMES, PANT_FRAMES, FLAG_FRAMES, PROP_SCALE } from '../art/atlas';
 import { PALS } from '../art/draw';
+/** top of the felt baseboard in the G-009 strip (floor top is FLOOR_Y = row 480) */
+const BASE_Y = 448;
 import { FELT, POSE_IDX, CAPE_IDX, IDLE_SEQ, ZS, IDLE_S, CAR_S, VAC_S, HELI_S, PICK_IDX, LR_PROPS, hasFelt } from '../art/felt';
 import { sfx, unlockAudio, voice } from '../audio/sfx';
 import { FONT } from '../ui';
@@ -58,7 +60,9 @@ export class GameScene extends Phaser.Scene {
     // far: wallpaper stripes (parallax 0.2)
     const sg = this.make.graphics({}, false); sg.fillStyle(hex(pal.stripe), 1); sg.fillRect(0, 0, 26, 8); sg.generateTexture('stripe_' + L.pal, 64, 8); sg.destroy();
     const feltRoom = this.felt && this.textures.exists('g_lr_bg');
-    this.stripes = this.add.tileSprite(0, 0, 4000, FLOOR_Y, feltRoom ? 'g_lr_bg' : 'stripe_' + L.pal).setOrigin(0, 0).setScrollFactor(0, 1);
+    // felt wallpaper = rows above the baseboard only (the baseboard belongs to the floor, so it breaks at pits)
+    if (feltRoom && !this.textures.get('g_lr_bg').has('wall')) this.textures.get('g_lr_bg').add('wall', 0, 0, 0, 1298, BASE_Y);
+    this.stripes = this.add.tileSprite(0, 0, 4000, FLOOR_Y, feltRoom ? 'g_lr_bg' : 'stripe_' + L.pal, feltRoom ? 'wall' : undefined).setOrigin(0, 0).setScrollFactor(0, 1);
     if (feltRoom && L.pal !== 'day') this.stripes.setTint(L.pal === 'night' ? 0x8c8cc8 : 0xffd9c4);
     // mid: room props (parallax 0.5), seeded per slot like the prototype
     const slot = 380, kMax = Math.ceil((L.width * 0.5 + 3000) / slot);
@@ -69,7 +73,11 @@ export class GameScene extends Phaser.Scene {
         const h = hash(k + L.n * 31), P = LR_PROPS[Math.floor(h * LR_PROPS.length) % LR_PROPS.length];
         const im = this.add.image(0, P.bottom, FELT.props.key, P.f).setOrigin(0.5, 1).setScale(P.s).setTint(ptint);
         if (P.wall) im.setPosition(k * slot + 40, P.bottom).setScrollFactor(0.5, 1).setAlpha(0.95);
-        else im.setPosition(k * slot * 2 + 200, P.bottom + 2).setAlpha(0.9); // floor props live in the world
+        else { // floor props live in the world, never over a pit
+          const x = k * slot * 2 + 200, hw = (FELT.props.w * P.s) / 2;
+          let pit = false; for (let c = Math.floor((x - hw) / T); c <= Math.floor((x + hw) / T); c++) if (L.tiles[10][c] !== '#') pit = true;
+          if (pit) im.destroy(); else im.setPosition(x, P.bottom + 2).setAlpha(0.9);
+        }
       }
     } else for (let k = -1; k <= kMax; k++) {
       const h = hash(k + L.n * 31);
@@ -151,15 +159,18 @@ export class GameScene extends Phaser.Scene {
   private drawTiles() {
     const L = this.sim.L, pal = PALS[L.pal];
     const feltFloor = this.felt && this.textures.exists('g_lr_bg');
+    const edges: [number, number][] = [];
     if (feltFloor) {
       // felt wooden floor (bottom of the G-009 strip, rows 479-575) for every run of floor tiles
       let c = 0;
       while (c < L.cols) {
         if (L.tiles[10][c] !== '#') { c++; continue; }
         let e = c; while (e < L.cols && L.tiles[10][e] === '#') e++;
-        const fl = this.add.tileSprite(c * T, FLOOR_Y - 1, (e - c) * T, WORLD_H - FLOOR_Y + 1, 'g_lr_bg').setOrigin(0, 0);
-        fl.tilePositionX = c * T; fl.tilePositionY = FLOOR_Y - 1;
+        // baseboard + floor boards (rows BASE_Y..575 of the strip), so the baseboard stops at every pit
+        const fl = this.add.tileSprite(c * T, BASE_Y, (e - c) * T, WORLD_H - BASE_Y, 'g_lr_bg', '__BASE').setOrigin(0, 0);
+        fl.tilePositionX = c * T; fl.tilePositionY = BASE_Y;
         if (L.pal !== 'day') fl.setTint(L.pal === 'night' ? 0x8c8cc8 : 0xffd9c4);
+        edges.push([c * T, e < L.cols ? e * T : -1]);
         c = e;
       }
     }
@@ -169,6 +180,9 @@ export class GameScene extends Phaser.Scene {
       if (L.tiles[10][c] === '.') { // Shadow Realm gap
         g.fillGradientStyle(0x3a2a55, 0x3a2a55, 0x140d22, 0x140d22, 1); g.fillRect(x, FLOOR_Y, T + 0.5, WORLD_H - FLOOR_Y);
         g.fillStyle(0x140d22, 1); g.fillRect(x, WORLD_H, T + 0.5, 240);
+        if (feltFloor) { // the hole starts at the baseboard: wall darkens into the pit
+          g.fillStyle(0x3a2a55, 1); g.fillRect(x, BASE_Y, T + 0.5, FLOOR_Y - BASE_Y);
+        }
         if (hash(c * 3.3) < 0.35) { g.fillStyle(0xffe46b, 1); g.fillCircle(x + 18, FLOOR_Y + 50, 2.5); g.fillCircle(x + 28, FLOOR_Y + 50, 2.5); }
       }
       if (L.tiles[11][c] === '#') { g.fillStyle(hex(pal.under), 1); g.fillRect(x, WORLD_H, T + 0.5, 240); }
@@ -186,6 +200,23 @@ export class GameScene extends Phaser.Scene {
           }
         } else if (t === '=') this.add.image(x, y, 'art', 'prop_cushion_' + L.pal).setScale(K);
       }
+    }
+    if (feltFloor) this.drawPitEdges(g, edges);
+  }
+
+  /** Felt floor ends at a pit: shadow falling into the hole + a stitched cream lip on the floor edge. */
+  private drawPitEdges(g: Phaser.GameObjects.Graphics, edges: [number, number][]) {
+    const H = WORLD_H - BASE_Y;
+    for (const [a, b] of edges) for (const [x, dir] of [[a, -1], [b, 1]] as const) {
+      if (x <= 0) continue;
+      // shadow into the pit
+      if (dir === 1) g.fillGradientStyle(0x0a0614, 0x0a0614, 0x0a0614, 0x0a0614, 0.75, 0, 0.75, 0); else g.fillGradientStyle(0x0a0614, 0x0a0614, 0x0a0614, 0x0a0614, 0, 0.75, 0, 0.75);
+      g.fillRect(dir === 1 ? x : x - 16, BASE_Y, 16, H);
+      // lip: navy outline + cream felt edge with stitches
+      const lx = dir === 1 ? x - 6 : x;
+      g.fillStyle(0x1e2a5a, 1); g.fillRect(dir === 1 ? x - 2 : x, BASE_Y, 2, H);
+      g.fillStyle(0xfff3df, 1); g.fillRect(dir === 1 ? lx : lx + 2, BASE_Y, 4, H);
+      g.fillStyle(0xc98a4a, 1); for (let y = BASE_Y + 6; y < WORLD_H; y += 12) g.fillRect((dir === 1 ? lx : lx + 2) + 1, y, 2, 6);
     }
   }
 
