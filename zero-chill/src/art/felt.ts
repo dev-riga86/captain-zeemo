@@ -10,6 +10,8 @@ export const FELT = {
   heli: { key: 'g_heli', file: 'enemy-helicopter-6', w: 255, h: 264, oy: 0.5 },
   car: { key: 'g_car', file: 'enemy-toycar-6', w: 264, h: 219, oy: 215 / 219 },
   vac: { key: 'g_vac', file: 'enemy-vacuum-5', w: 264, h: 189, oy: 185 / 189 },
+  pick: { key: 'g_pick', file: 'pickups-4', w: 200, h: 161, oy: 0.5 },
+  props: { key: 'g_props', file: 'livingroom-props-6', w: 392, h: 351, oy: 1 },
 } as const;
 export type FeltKey = keyof typeof FELT;
 /** zeemo-poses-8 order */
@@ -21,6 +23,17 @@ export const IDLE_SEQ = [0, 1, 2, 1, 0, 1, 2, 1, 0, 3];
 /** world scale so Zeemo's run body is ~2 tiles (96 px) */
 export const ZS = 0.3, IDLE_S = 0.27, CAR_S = 0.25, VAC_S = 0.3, HELI_S = 0.26;
 export function loadFelt(load: Phaser.Loader.LoaderPlugin) {
+  load.image('g_lr_bg', '/shared/gameplay/livingroom-bg-strip.webp'); // 1298x576, floor top at row 479
   for (const f of Object.values(FELT)) load.spritesheet(f.key, `/shared/gameplay/${f.file}.webp`, { frameWidth: f.w, frameHeight: f.h });
 }
 export const hasFelt = (scene: Phaser.Scene) => scene.textures.exists('g_run');
+/** pickups-4 order */
+export const PICK_IDX = { treat: 0, big: 1, bone: 2, cape: 3 } as const;
+/** livingroom-props-6: window, lamp, frame, shelf, sofa, rug. wall = hung on the wall (parallax with the wallpaper) */
+export const LR_PROPS = [
+  { f: 0, s: 0.5, bottom: 300, wall: true },
+  { f: 1, s: 0.56, bottom: 480, wall: false },
+  { f: 2, s: 0.42, bottom: 250, wall: true },
+  { f: 3, s: 0.45, bottom: 330, wall: true },
+  { f: 4, s: 0.62, bottom: 480, wall: false },
+];

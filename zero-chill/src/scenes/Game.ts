@@ -6,7 +6,7 @@ import { Save, dayKey, yesterdayKey } from '../core/save';
 import { computeLayout, Layout } from '../layout';
 import { ART_SCALE, RUN_FRAMES, CAPE_FRAMES, PANT_FRAMES, FLAG_FRAMES, PROP_SCALE } from '../art/atlas';
 import { PALS } from '../art/draw';
-import { FELT, POSE_IDX, CAPE_IDX, IDLE_SEQ, ZS, IDLE_S, CAR_S, VAC_S, HELI_S, hasFelt } from '../art/felt';
+import { FELT, POSE_IDX, CAPE_IDX, IDLE_SEQ, ZS, IDLE_S, CAR_S, VAC_S, HELI_S, PICK_IDX, LR_PROPS, hasFelt } from '../art/felt';
 import { sfx, unlockAudio, voice } from '../audio/sfx';
 import { FONT } from '../ui';
 import { isPortrait, showRotate, hideRotate } from '../rotate';
@@ -57,10 +57,21 @@ export class GameScene extends Phaser.Scene {
 
     // far: wallpaper stripes (parallax 0.2)
     const sg = this.make.graphics({}, false); sg.fillStyle(hex(pal.stripe), 1); sg.fillRect(0, 0, 26, 8); sg.generateTexture('stripe_' + L.pal, 64, 8); sg.destroy();
-    this.stripes = this.add.tileSprite(0, 0, 4000, FLOOR_Y, 'stripe_' + L.pal).setOrigin(0, 0).setScrollFactor(0, 1);
+    const feltRoom = this.felt && this.textures.exists('g_lr_bg');
+    this.stripes = this.add.tileSprite(0, 0, 4000, FLOOR_Y, feltRoom ? 'g_lr_bg' : 'stripe_' + L.pal).setOrigin(0, 0).setScrollFactor(0, 1);
+    if (feltRoom && L.pal !== 'day') this.stripes.setTint(L.pal === 'night' ? 0x8c8cc8 : 0xffd9c4);
     // mid: room props (parallax 0.5), seeded per slot like the prototype
     const slot = 380, kMax = Math.ceil((L.width * 0.5 + 3000) / slot);
-    for (let k = -1; k <= kMax; k++) {
+    if (feltRoom) {
+      // felt Living Room props (G-010): wall props drift with the wallpaper, floor props sit on the floor
+      const ptint = L.pal === 'night' ? 0xa4a4d8 : L.pal === 'sunset' ? 0xffe2d0 : 0xffffff;
+      for (let k = -1; k <= kMax; k++) {
+        const h = hash(k + L.n * 31), P = LR_PROPS[Math.floor(h * LR_PROPS.length) % LR_PROPS.length];
+        const im = this.add.image(0, P.bottom, FELT.props.key, P.f).setOrigin(0.5, 1).setScale(P.s).setTint(ptint);
+        if (P.wall) im.setPosition(k * slot + 40, P.bottom).setScrollFactor(0.5, 1).setAlpha(0.95);
+        else im.setPosition(k * slot * 2 + 200, P.bottom + 2).setAlpha(0.9); // floor props live in the world
+      }
+    } else for (let k = -1; k <= kMax; k++) {
       const h = hash(k + L.n * 31);
       const kind = h < 0.3 ? 'window' : h < 0.55 ? 'frame' : h < 0.8 ? 'sofa' : 'shelf';
       const key = kind === 'frame' || kind === 'shelf' ? `prop_${kind}_day` : `prop_${kind}_${L.pal}`;
@@ -69,9 +80,18 @@ export class GameScene extends Phaser.Scene {
     this.drawTiles();
     // flag, treats, pickups
     if (L.flag) this.flag = this.add.sprite(L.flag.x, FLOOR_Y, 'art', 'flag_0').setScale(K);
-    this.treatSprites = L.treats.map(t => this.add.image(t.x, t.y, 'art', 'treat').setScale(K).setRotation(-0.3));
-    this.pickupSprites = L.pickups.map(p => { const im = this.add.image(p.x, p.y, 'art', p.type === 'cape' ? 'cape' : 'treat_big').setScale(K);
-      if (p.type === 'bone') { im.setTint(0xffd23f).setScale(K * 1.15); if (Save.data.bones?.[L.n]) im.setAlpha(0.45); } return im; });
+    const fp = this.felt && this.textures.exists(FELT.pick.key);
+    this.treatSprites = L.treats.map(t => fp ? this.add.image(t.x, t.y, FELT.pick.key, PICK_IDX.treat).setScale(0.22).setRotation(-0.12) : this.add.image(t.x, t.y, 'art', 'treat').setScale(K).setRotation(-0.3));
+    this.pickupSprites = L.pickups.map(p => {
+      const im = fp ? this.add.image(p.x, p.y, FELT.pick.key, PICK_IDX[p.type]).setScale(p.type === 'cape' ? 0.3 : 0.27) : this.add.image(p.x, p.y, 'art', p.type === 'cape' ? 'cape' : 'treat_big').setScale(K);
+      im.setData('type', p.type).setData('s0', im.scaleX);
+      if (p.type === 'bone') { if (!fp) im.setTint(0xffd23f).setScale(K * 1.15); if (Save.data.bones?.[L.n]) im.setAlpha(0.45); }
+      if (fp && (p.type === 'bone' || p.type === 'cape')) {
+        // shine overlay (additive) for the golden bone flash and the cape shimmer
+        const sh = this.add.image(p.x, p.y, FELT.pick.key, PICK_IDX[p.type]).setScale(im.scaleX).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+        im.setData('shine', sh);
+      }
+      return im; });
     // enemies
     for (const e of L.enemies) {
       const s = this.add.sprite(0, 0, 'art', e.type === 'pigeon' ? 'pigeon_fly_0' : e.type === 'broccoli' ? 'broc_ground' : e.type === 'car' ? 'car_0' : 'vac_on_0').setScale(K);
@@ -130,6 +150,19 @@ export class GameScene extends Phaser.Scene {
 
   private drawTiles() {
     const L = this.sim.L, pal = PALS[L.pal];
+    const feltFloor = this.felt && this.textures.exists('g_lr_bg');
+    if (feltFloor) {
+      // felt wooden floor (bottom of the G-009 strip, rows 479-575) for every run of floor tiles
+      let c = 0;
+      while (c < L.cols) {
+        if (L.tiles[10][c] !== '#') { c++; continue; }
+        let e = c; while (e < L.cols && L.tiles[10][e] === '#') e++;
+        const fl = this.add.tileSprite(c * T, FLOOR_Y - 1, (e - c) * T, WORLD_H - FLOOR_Y + 1, 'g_lr_bg').setOrigin(0, 0);
+        fl.tilePositionX = c * T; fl.tilePositionY = FLOOR_Y - 1;
+        if (L.pal !== 'day') fl.setTint(L.pal === 'night' ? 0x8c8cc8 : 0xffd9c4);
+        c = e;
+      }
+    }
     const g = this.add.graphics();
     for (let c = 0; c < L.cols; c++) {
       const x = c * T;
@@ -141,6 +174,7 @@ export class GameScene extends Phaser.Scene {
       if (L.tiles[11][c] === '#') { g.fillStyle(hex(pal.under), 1); g.fillRect(x, WORLD_H, T + 0.5, 240); }
       for (let r = 0; r < ROWS; r++) {
         const t = L.tiles[r][c], y = r * T;
+        if (t === '#' && feltFloor && (r === 10 || r === 11)) continue;
         if (t === '#') {
           const top = r === 0 || L.tiles[r - 1][c] !== '#';
           g.fillStyle(hex(top ? pal.floor : pal.under), 1); g.fillRect(x, y, T + 0.5, T + 0.5);
@@ -191,7 +225,7 @@ export class GameScene extends Phaser.Scene {
     }
     const c = this.cameras.main;
     c.scrollX = this.cam; c.scrollY = lay.viewTop;
-    this.stripes.tilePositionX = this.cam * 0.2; this.stripes.width = lay.viewW + 80;
+    this.stripes.tilePositionX = this.cam * (this.stripes.texture.key === 'g_lr_bg' ? 0.5 : 0.2); this.stripes.width = lay.viewW + 80;
     this.render(dt);
   }
 
@@ -206,7 +240,14 @@ export class GameScene extends Phaser.Scene {
       case 'hero': if (e.on) { this.cameras.main.flash(220, 255, 230, 160); voice('herotime', 3); } break;
       case 'float': { const o = this.add.text(e.x, e.y, e.text, { fontFamily: FONT, fontSize: '15px', fontStyle: '700', color: '#b8741a' }).setOrigin(0.5).setDepth(8); this.floats.push({ o, life: 0.5 }); break; }
       case 'treat': { const i = this.treatSprites.findIndex(s => s.x === e.x && Math.abs((s.getData('y0') ?? s.y) - e.y) < 1); if (i >= 0) { this.treatSprites[i].destroy(); this.treatSprites.splice(i, 1); } this.puff(e.x, e.y, 0xffd23f, 4, 80); if (this.time0 - this.lastYum > 7 && Math.random() < 0.5) { this.lastYum = this.time0; voice('yum'); } break; }
-      case 'pickup': { const s = this.pickupSprites.splice(e.i, 1)[0]; s?.destroy(); break; }
+      case 'pickup': {
+        const s = this.pickupSprites.splice(e.i, 1)[0];
+        if (s) {
+          const ty = s.getData('type');
+          if (ty === 'cape' || ty === 'bone') this.starPop(s.x, s.y, ty === 'cape' ? 0xe3262f : 0xffd23f);
+          (s.getData('shine') as Phaser.GameObjects.Image | undefined)?.destroy(); s.destroy();
+        }
+        break; }
       case 'respawn': this.cam = clamp(S.P.x - this.lay.viewW * 0.35, 0, Math.max(0, S.L.width - this.lay.viewW)); break;
       case 'clear': this.finish('clear'); break;
       case 'over': this.finish('over'); break;
@@ -288,6 +329,15 @@ export class GameScene extends Phaser.Scene {
     this.events.emit('finale', { paws: Math.max(1, P.paws), score: S.score });
   }
 
+  /** little felt stars bursting out (cape / golden bone collected) */
+  private starPop(x: number, y: number, col: number) {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2, d = 50 + Math.random() * 40;
+      const st = this.add.star(x, y, 5, 4, 10, i % 2 ? 0xffe08a : col).setStrokeStyle(1.5, 0xfffaf0).setDepth(9);
+      this.tweens.add({ targets: st, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d - 10, angle: 180, alpha: 0, scale: 0.4, duration: 600, ease: 'Cubic.out', onComplete: () => st.destroy() });
+    }
+  }
+
   private burst(x: number, y: number, text: string) {
     if (!this.textures.get('art').has('burst_' + text)) return;
     const s = this.add.image(x, y, 'art', 'burst_' + text).setDepth(9).setRotation(-0.08);
@@ -302,7 +352,23 @@ export class GameScene extends Phaser.Scene {
     const live = !this.paused;
     // treats bob
     for (const t of this.treatSprites) { if (t.getData('y0') === undefined) t.setData('y0', t.y); t.y = t.getData('y0') + Math.sin(tm * 4 + t.x) * 3; t.setVisible(t.x > cam - 60 && t.x < cam + vw + 60); }
-    this.pickupSprites.forEach((s, i) => { const p = L.pickups[i]; if (p) s.y = p.y + Math.sin(tm * (p.type === 'cape' ? 3 : 4) + (p.type === 'cape' ? 0 : p.x)) * (p.type === 'cape' ? 4 : 3); });
+    this.pickupSprites.forEach((s, i) => {
+      const p = L.pickups[i]; if (!p) return;
+      s.y = p.y + Math.sin(tm * (p.type === 'cape' ? 3 : 4) + (p.type === 'cape' ? 0 : p.x)) * (p.type === 'cape' ? 4 : 3);
+      const sh = s.getData('shine') as Phaser.GameObjects.Image | undefined, s0 = s.getData('s0') as number;
+      if (p.type === 'bone' && sh) {
+        // golden bone: fake 3D spin (squash width), flash sweep and sparkles
+        const sx = s0 * Math.cos(tm * 2.6);
+        s.setScale(Math.abs(sx) < s0 * 0.08 ? s0 * 0.08 : sx, s0);
+        const fl = Math.max(0, Math.sin(tm * 2.6 * 2)) ** 6;
+        sh.setPosition(s.x, s.y).setScale(s.scaleX, s0).setAlpha(fl * 0.85);
+        if (Math.random() < dt * 5) { const st = this.add.star(s.x + (Math.random() - 0.5) * 50, s.y + (Math.random() - 0.5) * 34, 4, 2, 6, 0xfffbe0).setDepth(4); this.tweens.add({ targets: st, scale: 0, angle: 90, duration: 500, onComplete: () => st.destroy() }); }
+      } else if (p.type === 'cape' && sh) {
+        // cape: float, sway, shimmer
+        s.setRotation(Math.sin(tm * 2.2) * 0.18);
+        sh.setPosition(s.x, s.y).setRotation(s.rotation).setAlpha(0.35 * (0.5 + 0.5 * Math.sin(tm * 5)));
+      }
+    });
     if (this.flag) this.flag.setFrame('flag_' + (Math.floor((tm * 5) / (Math.PI * 2) * FLAG_FRAMES) % FLAG_FRAMES));
     // enemies
     this.lowShadows.length = 0;
