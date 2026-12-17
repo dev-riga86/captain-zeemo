@@ -211,7 +211,11 @@ export class HudScene extends Phaser.Scene {
       items.push(button(this, px - pw / 2 + 20 * DPR + (bw * DPR) / 2, by, bw, 48, next ? 'Next level' : 'Play again', again));
       items.push(button(this, px + pw / 2 - 20 * DPR - (bw * DPR) / 2, by, bw, 48, 'Journey', toJourney, C.paper));
     }
-    if (felt) z.setTexture(FELT.idle.key, 0).setOrigin(0.5, 0.925).setScale(z.scaleX * 160 / 264);
+    if (felt) {
+      // felt Zeemo fills his cell, so size him to the free space between the text rows
+      const k = ph / (300 * DPR), hh = (kind === 'clear' ? 56 : kind === 'paused' ? 120 : 84) * DPR * k;
+      z.setTexture(FELT.idle.key, 0).setOrigin(0.5, FELT.idle.oy).setScale(hh / 256).setY(top + (kind === 'paused' ? 200 : 186) * DPR * k);
+    }
     this.overlay = this.add.container(0, 0, items);
   }
 

@@ -19,7 +19,7 @@ export const CAPE_IDX: Record<string, number> = { stand: 0, jump: 1, fall: 2, sp
 /** idle loop: sit, pant, pant-tilt, pant, ... blink */
 export const IDLE_SEQ = [0, 1, 2, 1, 0, 1, 2, 1, 0, 3];
 /** world scale so Zeemo's run body is ~2 tiles (96 px) */
-export const ZS = 0.38, IDLE_S = 0.34, CAR_S = 0.25, VAC_S = 0.3, HELI_S = 0.26;
+export const ZS = 0.3, IDLE_S = 0.27, CAR_S = 0.25, VAC_S = 0.3, HELI_S = 0.26;
 export function loadFelt(load: Phaser.Loader.LoaderPlugin) {
   for (const f of Object.values(FELT)) load.spritesheet(f.key, `/shared/gameplay/${f.file}.webp`, { frameWidth: f.w, frameHeight: f.h });
 }

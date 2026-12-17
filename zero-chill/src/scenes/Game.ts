@@ -36,7 +36,7 @@ export class GameScene extends Phaser.Scene {
   private woofT = 9;
   private floats: { o: Phaser.GameObjects.Text; life: number }[] = [];
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
-  runTime = 0; prevTime = 0; speedBonus = 0; private felt = false;
+  runTime = 0; prevTime = 0; speedBonus = 0; private felt = false; private lowShadows: number[] = [];
   private zoom = { on: false, dx: 0, dy: 0, face: 1, falling: false };
   private lastYum = -99;
   prevBest = 0;
@@ -305,6 +305,7 @@ export class GameScene extends Phaser.Scene {
     this.pickupSprites.forEach((s, i) => { const p = L.pickups[i]; if (p) s.y = p.y + Math.sin(tm * (p.type === 'cape' ? 3 : 4) + (p.type === 'cape' ? 0 : p.x)) * (p.type === 'cape' ? 4 : 3); });
     if (this.flag) this.flag.setFrame('flag_' + (Math.floor((tm * 5) / (Math.PI * 2) * FLAG_FRAMES) % FLAG_FRAMES));
     // enemies
+    this.lowShadows.length = 0;
     L.enemies.forEach((e, i) => {
       const s = this.enemySprites[i], z = this.zzz[i];
       const vis = !e.dead && e.x > cam - 140 && e.x < cam + vw + 140;
@@ -332,7 +333,11 @@ export class GameScene extends Phaser.Scene {
         // felt sheets face left: flip when moving right
         if (e.type === 'pigeon') {
           s.setTexture(FELT.heli.key, e.state === 'dive' ? 5 : e.state === 'rise' ? 4 : Math.floor(tm * 14) % 4).setOrigin(0.5, 0.5);
-          s.setScale(-(e.face || 1) * HELI_S, HELI_S);
+          if (e.state === 'low') {
+            // low flier: always visibly in the air (smaller, drawn above its hitbox) with a shadow on the floor
+            s.setScale(-(e.face || 1) * HELI_S * 0.78, HELI_S * 0.78).setPosition(e.x + e.w / 2, FLOOR_Y - 60 + Math.sin(tm * 4) * 2);
+            this.lowShadows.push(e.x + e.w / 2);
+          } else s.setScale(-(e.face || 1) * HELI_S, HELI_S);
         } else if (e.type === 'car') {
           const winding = (e.offT ?? 0) > 0;
           s.setTexture(FELT.car.key, winding ? 4 + (Math.floor(tm * 6) % 2) : ((Math.floor(e.x / 9) % 4) + 4) % 4).setOrigin(0.5, FELT.car.oy);
@@ -372,6 +377,7 @@ export class GameScene extends Phaser.Scene {
     this.player.setVisible(!(P.inv > 0 && Math.floor(tm * 16) % 2 === 0));
     // fx layer
     const g = this.fx; g.clear();
+    for (const x of this.lowShadows) { g.fillStyle(0x3c1e14, 0.14); g.fillEllipse(x, FLOOR_Y, 34, 6); }
     if (this.zoom.on && !this.zoom.falling) { g.fillStyle(0x3c1e14, 0.18); g.fillEllipse(P.x + P.w / 2 + this.zoom.dx, FLOOR_Y, 40, 8); }
     else if (P.onGround && this.player.visible) { g.fillStyle(0x3c1e14, 0.18); g.fillEllipse(P.x + P.w / 2, P.y + P.h, 40, 8); }
     for (const e of L.enemies) if (e.slowT > 0 && !e.dead) {
