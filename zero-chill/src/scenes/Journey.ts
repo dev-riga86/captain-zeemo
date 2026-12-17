@@ -145,8 +145,20 @@ export class JourneyScene extends Phaser.Scene {
     this.depthF = F;
 
     // one baked strip: grass bank, felt rim, cobbles (A-011) with an inner shadow on the far edge, a lit lip + stitches on the near edge
-    const key = 'road_strip';
-    if (!this.textures.exists(key)) {
+    const indoor = this.textures.exists('road_indoor');
+    const key = indoor ? 'road_strip_in' : 'road_strip';
+    if (indoor && !this.textures.exists(key)) {
+      // indoor felt runner (G-014): rug laid on the wooden floor, thin darker felt edge + soft inner shade
+      const src = this.textures.get('road_indoor').getSourceImage() as HTMLImageElement;
+      const H = 144, u = H / 72, tw = Math.round(src.width * (H - 4 * u) / src.height);
+      const ct = this.textures.createCanvas(key, tw, H)!, c = ct.context;
+      c.fillStyle = '#b8875a'; c.fillRect(0, 0, tw, H);
+      c.drawImage(src, 0, 2 * u, tw, H - 4 * u);
+      const g = c.createLinearGradient(0, 2 * u, 0, 10 * u); g.addColorStop(0, 'rgba(90,58,36,0.28)'); g.addColorStop(1, 'rgba(90,58,36,0)');
+      c.fillStyle = g; c.fillRect(0, 2 * u, tw, 8 * u);
+      ct.refresh();
+    }
+    if (!indoor && !this.textures.exists(key)) {
       const src = this.textures.get('road_felt').getSourceImage() as HTMLImageElement;
       const H = 144, u = H / 72, cob = 60 * u, tw = Math.round(src.width * cob / src.height);
       const ct = this.textures.createCanvas(key, tw, H)!, c = ct.context;
@@ -200,7 +212,7 @@ export class JourneyScene extends Phaser.Scene {
     mk('tuft_fp', flower(PALE.peach), 14 * S, 14 * S);
     mk('tuft_fw', flower(0xffffff), 14 * S, 14 * S);
     const tufts: { i: number; side: number; img: Phaser.GameObjects.Image; nm: { x: number; y: number } }[] = [];
-    for (let i = 4; i < pts.length - 2; i += 7) {
+    for (let i = 4; i < pts.length - 2 && !indoor; i += 7) { // no grass indoors
       for (const side of [-1, 1]) {
         const j = ((i * 37 + (side > 0 ? 11 : 0)) % 17) / 17;
         const tex = j < 0.3 ? 'tuft_g1' : j < 0.55 ? 'tuft_g2' : j < 0.75 ? 'tuft_pb' : j < 0.8 ? 'tuft_fp' : j < 0.85 ? 'tuft_fw' : '';

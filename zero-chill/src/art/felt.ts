@@ -30,6 +30,7 @@ export function loadFelt(load: Phaser.Loader.LoaderPlugin) {
   load.image('g_lr_bg', '/shared/gameplay/livingroom-bg-strip.webp'); // 1298x576, floor top at row 479
   load.image('bg_jlr_wide', '/shared/backgrounds/journey-living-wide.webp'); // G-011a stage 1 Journey backdrop
   load.image('bg_jlr_tall', '/shared/backgrounds/journey-living-tall.webp'); // G-011b
+  load.image('road_indoor', '/shared/ui/road-indoor-felt.webp'); // G-014 felt runner, tiles left-right
   for (const f of Object.values(FELT)) load.spritesheet(f.key, `/shared/gameplay/${f.file}.webp`, { frameWidth: f.w, frameHeight: f.h });
 }
 /** Felt art is used only if every sheet loaded with the frames we expect (a stale or broken file falls back to the placeholder art). */
