@@ -19,7 +19,7 @@ const CHUNKS: Chunk[] = [
   { d: 2, rows: ['......f.........', '................', '..ooo...........', '..===...........', '.........e......', '######...#######', '######...#######'] },
 ];
 const START: Chunk = { rows: ['............', '............', '..S.........', '############', '############'] };
-const END: Chunk = { rows: ['..o.o.o.....', '............', '......F.....', '############', '############'] };
+const END: Chunk = { rows: ['..o.o.o.........', '................', '......F.........', '################', '################'] }; // extra floor after the goal so it sits mid-screen, clear of the touch buttons
 
 export type EnemyType = 'broccoli' | 'vacuum' | 'pigeon' | 'car';
 export interface Body { x: number; y: number; w: number; h: number; vx: number; vy: number; onGround: boolean; hitWall?: number; groundTile?: string; }
