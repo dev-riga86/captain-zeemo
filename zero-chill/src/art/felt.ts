@@ -6,7 +6,7 @@ export const FELT = {
   poses: { key: 'g_poses', file: 'zeemo-poses-8', w: 264, h: 229, oy: 225 / 229 },
   crun: { key: 'g_crun', file: 'zeemo-cape-run-8', w: 264, h: 227, oy: 223 / 227 },
   cposes: { key: 'g_cposes', file: 'zeemo-cape-poses-8', w: 264, h: 249, oy: 245 / 249 },
-  idle: { key: 'g_idle', file: 'zeemo-idle-front-4', w: 203, h: 264, oy: 260 / 264 },
+  idle: { key: 'g_idle', file: 'zeemo-idle-front-4', w: 209, h: 264, oy: 260 / 264 },
   heli: { key: 'g_heli', file: 'enemy-helicopter-6', w: 255, h: 264, oy: 0.5 },
   car: { key: 'g_car', file: 'enemy-toycar-6', w: 264, h: 219, oy: 215 / 219 },
   vac: { key: 'g_vac', file: 'enemy-vacuum-5', w: 264, h: 189, oy: 185 / 189 },
