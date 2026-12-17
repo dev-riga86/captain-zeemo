@@ -18,8 +18,8 @@ type Particle = { x: number; y: number; vx: number; vy: number; life: number; ma
 export class GameScene extends Phaser.Scene {
   sim!: Sim; lay!: Layout; level = 1;
   cam = 0; time0 = 0; paused = false; ended: null | 'clear' | 'over' = null;
-  input0: Input = { left: false, right: false, jump: false, bark: false, jumpPressed: false, barkPressed: false };
-  touch = { left: false, right: false, jump: false, bark: false };
+  input0: Input = { left: false, right: false, jump: false, bark: false, jumpPressed: false, barkPressed: false, slide: false };
+  touch = { left: false, right: false, jump: false, bark: false, slide: false };
   private player!: Phaser.GameObjects.Sprite;
   private enemySprites: Phaser.GameObjects.Sprite[] = [];
   private zzz: Phaser.GameObjects.Text[] = [];
@@ -35,6 +35,7 @@ export class GameScene extends Phaser.Scene {
   private woofT = 9;
   private floats: { o: Phaser.GameObjects.Text; life: number }[] = [];
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+  runTime = 0; prevTime = 0; speedBonus = 0;
   private zoom = { on: false, dx: 0, dy: 0, face: 1, falling: false };
   private lastYum = -99;
   prevBest = 0;
@@ -82,7 +83,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     const kb = this.input.keyboard!;
-    this.keys = kb.addKeys('LEFT,RIGHT,UP,SPACE,A,D,W,Z,X,B,SHIFT,ESC,P,ENTER,M') as any;
+    this.keys = kb.addKeys('LEFT,RIGHT,UP,DOWN,SPACE,A,D,W,S,C,Z,X,B,SHIFT,ESC,P,ENTER,M') as any;
     kb.on('keydown', () => unlockAudio());
     kb.on('keydown-ESC', () => this.togglePause());
     kb.on('keydown-P', () => this.togglePause());
@@ -91,7 +92,7 @@ export class GameScene extends Phaser.Scene {
 
     this.scale.on('resize', this.applyLayout, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.applyLayout, this));
-    this.scene.launch('Hud', { banner: { title: 'Level ' + L.n, sub: MUTATOR_TEXT[L.mutator] } });
+    this.scene.launch('Hud', { banner: { title: 'Level ' + L.n, sub: L.n === 4 ? 'NEW: tap SLIDE to slip under low fliers!' : MUTATOR_TEXT[L.mutator] } });
     this.scene.bringToTop('Hud');
     this.zoom = { on: false, dx: 0, dy: 0, face: 1, falling: false }; this.lastYum = -99;
     this.time.delayedCall(700, () => voice('letsgo'));
@@ -152,7 +153,7 @@ export class GameScene extends Phaser.Scene {
   togglePause() { if (this.ended) return; this.paused = !this.paused; this.events.emit('pause-changed', this.paused); }
 
   private readInput() {
-    const k = this.keys, t = { left: false, right: false, jump: false, bark: false };
+    const k = this.keys, t = { left: false, right: false, jump: false, bark: false, slide: false };
     if (!this.paused && !this.ended) {
       for (const p of this.input.manager.pointers) {
         if (!p.isDown) continue;
@@ -164,6 +165,7 @@ export class GameScene extends Phaser.Scene {
     if (k.RIGHT.isDown || k.D.isDown) t.right = true;
     if (k.SPACE.isDown || k.UP.isDown || k.W.isDown || k.Z.isDown) t.jump = true;
     if (k.X.isDown || k.B.isDown || k.SHIFT.isDown) t.bark = true;
+    if (k.DOWN.isDown || k.S.isDown || k.C.isDown) t.slide = true;
     const i = this.input0;
     i.jumpPressed = t.jump && !i.jump; i.barkPressed = t.bark && !i.bark;
     Object.assign(i, t);
@@ -209,8 +211,16 @@ export class GameScene extends Phaser.Scene {
   private finish(kind: 'clear' | 'over') {
     this.ended = kind; const S = this.sim, n = S.L.n;
     this.prevBest = Math.max(Save.data.levelBest[n] || 0);
+    this.prevTime = Save.data.levelTime?.[n] || 0;
     sfx(kind);
     if (kind === 'clear') {
+      // Stopwatch (#39): best time per level + speed bonus for beating par
+      this.runTime = S.L.age;
+      const par = S.L.width / 210;
+      this.speedBonus = Math.max(0, Math.round((par - this.runTime) * 2)) * 10;
+      S.score += this.speedBonus;
+      Save.data.levelTime ??= {};
+      if (!this.prevTime || this.runTime < this.prevTime) Save.data.levelTime[n] = Math.round(this.runTime * 10) / 10;
       Save.data.unlocked = Math.max(Save.data.unlocked, n + 1);
       Save.data.levelBest[n] = Math.max(Save.data.levelBest[n] || 0, S.score);
       // paw-stars on the Journey map = paws left at the flag (best kept)
@@ -286,11 +296,13 @@ export class GameScene extends Phaser.Scene {
     let frame: string;
     if (pose === 'idle') frame = 'z_idle_' + (Math.floor((tm * 9) / (Math.PI * 2) * PANT_FRAMES) % PANT_FRAMES);
     else if (pose === 'run') frame = `z_${cp}_run_${Math.floor(((P.runT * 22) % (Math.PI * 2)) / (Math.PI * 2) * RUN_FRAMES) % RUN_FRAMES}`;
+    else if (pose === 'slide') frame = `z_${cp}_run_3`; // placeholder belly-slide: squashed run frame (felt slide pose coming)
     else { const p = pose === 'glide' && !P.cape ? 'fall' : pose; frame = `z_${cp}_${p}_${P.cape ? Math.floor(tm / 0.11) % CAPE_FRAMES : 0}`; }
     if (this.zoom.on) frame = this.zoom.falling ? `z_${cp}_fall_0` : `z_${cp}_run_${Math.floor(tm * 18) % RUN_FRAMES}`;
     this.player.setFrame(frame);
     this.player.setPosition(P.x + P.w / 2 + (this.zoom.on ? this.zoom.dx : 0), P.y + P.h + (this.zoom.on ? this.zoom.dy : 0));
-    this.player.setScale((this.zoom.on ? this.zoom.face : pose === 'idle' ? 1 : P.facing) * K, K);
+    const sl = pose === 'slide' && !this.zoom.on;
+    this.player.setScale((this.zoom.on ? this.zoom.face : pose === 'idle' ? 1 : P.facing) * K * (sl ? 1.15 : 1), K * (sl ? 0.58 : 1));
     this.player.setVisible(!(P.inv > 0 && Math.floor(tm * 16) % 2 === 0));
     // fx layer
     const g = this.fx; g.clear();

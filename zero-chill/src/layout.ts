@@ -9,7 +9,7 @@ export function safeInsets() {
   const c = getComputedStyle(saDiv);
   return { t: parseFloat(c.paddingTop) || 0, r: parseFloat(c.paddingRight) || 0, b: parseFloat(c.paddingBottom) || 0, l: parseFloat(c.paddingLeft) || 0 };
 }
-export interface Btn { id: 'left' | 'right' | 'jump' | 'bark'; x: number; y: number; r: number; }
+export interface Btn { id: 'left' | 'right' | 'jump' | 'bark' | 'slide'; x: number; y: number; r: number; }
 export interface Layout { w: number; h: number; sx: number; sy: number; sw: number; sh: number; zoom: number; viewTop: number; viewW: number; buttons: Btn[]; }
 
 /** All values in canvas pixels. */
@@ -29,6 +29,7 @@ export function computeLayout(canvasW: number, canvasH: number): Layout {
       { id: 'right', x: (sx + 3 * r + pad + 18) * k, y: (sy + sh - r - pad) * k, r: r * k },
       { id: 'jump', x: (sx + sw - r - pad) * k, y: (sy + sh - r - pad) * k, r: r * 1.08 * k },
       { id: 'bark', x: (sx + sw - 3 * r - pad - 22) * k, y: (sy + sh - r * 0.85 - pad) * k, r: r * 0.85 * k },
+      { id: 'slide', x: (sx + sw - r - pad) * k, y: (sy + sh - 3 * r - pad - 16) * k, r: r * 0.78 * k },
     ],
   };
 }

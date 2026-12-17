@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { DPR, computeLayout } from '../layout';
 import { TUNE } from '../core/tune';
-import { Save } from '../core/save';
+import { Save, fmtTime } from '../core/save';
 import { ART_SCALE, PANT_FRAMES } from '../art/atlas';
 import { button, text, outlined, C } from '../ui';
 import { voice, chimeStep, tick as sfxTick } from '../audio/sfx';
@@ -15,6 +15,7 @@ export class HudScene extends Phaser.Scene {
   private g!: Phaser.GameObjects.Graphics;
   private paws: Phaser.GameObjects.Image[] = [];
   private score!: Phaser.GameObjects.Text;
+  private clock!: Phaser.GameObjects.Text;
   private capeTag!: Phaser.GameObjects.Text;
   private capeIcon!: Phaser.GameObjects.Image;
   private fpsText!: Phaser.GameObjects.Text;
@@ -32,9 +33,10 @@ export class HudScene extends Phaser.Scene {
     this.paws = [0, 1, 2].map(() => this.add.image(0, 0, 'art', 'paw_red').setScale(DPR / ART_SCALE));
     this.score = outlined(this, 0, 0, '0', 22, '#ffffff');
     this.capeTag = outlined(this, 0, 0, '', 13, '#ffffff').setVisible(false);
+    this.clock = outlined(this, 0, 0, '0:00.0', 15, '#ffffff').setOrigin(0, 0.5);
     this.capeIcon = this.add.image(0, 0, 'art', 'cape').setScale(0.8 * DPR / ART_SCALE).setVisible(false).setDepth(2);
     this.fpsText = text(this, 0, 0, '', 11, '#1E2A5A').setOrigin(1, 0.5).setVisible(/[?&]fps/.test(location.search));
-    this.labels = ['', '', 'JUMP', 'WOOF'].map((s, i) => text(this, 0, 0, s, 16, i === 3 ? '#2a7de1' : '#1E2A5A'));
+    this.labels = ['', '', 'JUMP', 'WOOF', 'SLIDE'].map((s, i) => text(this, 0, 0, s, 16, i === 3 ? '#2a7de1' : i === 4 ? '#3f9b4a' : '#1E2A5A'));
     const pause = button(this, 0, 0, 44, 38, 'II', () => this.game0.togglePause(), C.paper);
     pause.setName('pause');
     this.layout();
@@ -52,6 +54,7 @@ export class HudScene extends Phaser.Scene {
     const y = l.sy + 30 * DPR, x = l.sx + 14 * DPR;
     this.paws.forEach((p, i) => p.setPosition(x + 16 * DPR + i * 34 * DPR, y));
     this.score.setPosition(l.sx + l.sw / 2, y);
+    this.clock.setPosition(l.sx + l.sw / 2 + 74 * DPR, y);
     this.capeTag.setPosition(x + 160 * DPR, y);
     this.capeIcon.setPosition(x + 150 * DPR, y);
     const pause = this.children.getByName('pause') as Phaser.GameObjects.Container;
@@ -167,7 +170,7 @@ export class HudScene extends Phaser.Scene {
       if (win) {
         // 3 paw slots; earned paws stamp in one by one, then the score counts up
         const earned = Math.max(1, G.sim.P.paws), py0 = top + 112 * DPR * (ph / (300 * DPR));
-        z.y += 18 * DPR; z.setScale(1.2 * DPR / ART_SCALE);
+        z.y += 4 * DPR; z.setScale(1.1 * DPR / ART_SCALE);
         for (let i = 0; i < 3; i++) {
           const x = px + (i - 1) * 46 * DPR, slot = this.add.image(x, py0, 'art', 'paw_empty').setScale(1.15 * DPR / ART_SCALE).setTint(0xb7a58f);
           items.push(slot);
@@ -180,13 +183,17 @@ export class HudScene extends Phaser.Scene {
             } });
           });
         }
+        const bt = Save.data.levelTime?.[n] || G.runTime, newT = !G.prevTime || G.runTime < G.prevTime;
+        const timeT = text(this, px, by - 70 * DPR, 'Time ' + fmtTime(G.runTime) + '   ·   Best ' + fmtTime(bt) + (G.speedBonus ? '   ·   +' + G.speedBonus + ' speed' : ''), 13, '#5a3a2a');
+        items.push(timeT);
         const total = G.sim.score, best = Save.data.best, isNew = total > G.prevBest;
         const c = { v: 0 }; let lastTick = 0;
         this.tweens.add({ targets: c, v: total, delay: 450 + earned * 380, duration: 900, ease: 'Cubic.out', onUpdate: () => {
           scoreT.setText('Score ' + Math.round(c.v) + '   ·   Best ' + best);
           if (this.time.now - lastTick > 60) { lastTick = this.time.now; sfxTick(); }
         }, onComplete: () => {
-          if (isNew) { const nb = outlined(this, px + pw / 2 - 72 * DPR, by - 72 * DPR, 'NEW BEST!', 14, '#FFE08A').setAngle(8).setScale(0.3); this.overlay?.add(nb); this.tweens.add({ targets: nb, scale: 1, duration: 300, ease: 'Back.out' }); }
+          if (isNew) { const nb = outlined(this, px + pw / 2 - 46 * DPR, top + 14 * DPR, 'NEW BEST!', 14, '#FFE08A').setAngle(10).setScale(0.3); this.overlay?.add(nb); this.tweens.add({ targets: nb, scale: 1, duration: 300, ease: 'Back.out' }); }
+          if (newT && G.prevTime) { const nt = outlined(this, px - pw / 2 + 58 * DPR, top + 14 * DPR, 'NEW BEST TIME!', 13, '#B9E2C8').setAngle(-10).setScale(0.3); this.overlay?.add(nt); this.tweens.add({ targets: nt, scale: 1, duration: 300, ease: 'Back.out', delay: 150 }); }
         } });
       } else scoreT.setText('Score ' + G.sim.score + '   ·   Best ' + Save.data.best);
       const again = () => { this.scene.stop(); G.scene.restart({ level: win ? n + 1 : n }); };
@@ -203,10 +210,15 @@ export class HudScene extends Phaser.Scene {
     this.fpsText.setText(Math.round(this.fps) + ' fps');
     this.paws.forEach((p, i) => p.setFrame(i < P.paws ? 'paw_red' : 'paw_empty'));
     this.score.setText(String(G.sim.score));
+    if (!G.ended) this.clock.setText(fmtTime(G.sim.L.age));
 
     if (this.banner) { this.bannerT -= dt; this.banner.setAlpha(Math.min(1, this.bannerT / 0.4)); if (this.bannerT <= 0) { this.banner.destroy(); this.banner = undefined; } }
     // on-screen controls
     const g = this.g; g.clear();
+    { const cx = this.clock.x - 12 * DPR, cy = this.clock.y + 1 * DPR, r = 8 * DPR;
+      g.fillStyle(0xfffaf0, 1); g.fillCircle(cx, cy, r); g.lineStyle(2.5 * DPR, 0x1e2a5a, 1); g.strokeCircle(cx, cy, r);
+      g.fillStyle(0x1e2a5a, 1); g.fillRect(cx - 2 * DPR, cy - r - 4 * DPR, 4 * DPR, 4 * DPR);
+      const a = (G.sim.L.age % 60) / 60 * Math.PI * 2 - Math.PI / 2; g.lineStyle(2 * DPR, 0xd7262e, 1); g.lineBetween(cx, cy, cx + Math.cos(a) * r * 0.7, cy + Math.sin(a) * r * 0.7); }
     // Hero Mode countdown ring around the cape icon (last 3 s flash)
     const hero = P.heroT > 0;
     this.capeIcon.setVisible(hero && !(P.heroT < 3 && Math.floor(P.heroT * 6) % 2 === 0));
@@ -232,7 +244,7 @@ export class HudScene extends Phaser.Scene {
         const d = b.id === 'left' ? -1 : 1, k = b.r * 0.38;
         g.fillStyle(C.navy, 1); g.fillTriangle(b.x + d * k, b.y, b.x - d * k * 0.7, b.y - k, b.x - d * k * 0.7, b.y + k);
       } else {
-        lab.setFontSize(Math.round(b.r * (b.id === 'jump' ? 0.34 : 0.36)) + 'px');
+        lab.setFontSize(Math.round(b.r * (b.id === 'jump' ? 0.34 : b.id === 'slide' ? 0.32 : 0.36)) + 'px');
         if (b.id === 'bark' && P.barkCd > 0) {
           const k = P.barkCd / TUNE.barkCooldown;
           g.fillStyle(0x281e3c, 0.45); g.slice(b.x, b.y, b.r - 2, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2, false); g.fillPath();

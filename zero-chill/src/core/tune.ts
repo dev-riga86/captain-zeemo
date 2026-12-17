@@ -19,6 +19,8 @@ export const TUNE = {
   heroTime: 10, heroRun: 1.3, heroFlyVel: 340, heroThrust: 3600,
   invuln: 1.4, idleDelay: 0.5,
   enemyGrace: 1.2,
+  // Slide (idea #37): low belly-slide under low fliers
+  slideTime: 0.55, slideSpeed: 400, slideFriction: 520, slideMin: 140, standH: 38, slideH: 20,
 };
 
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);

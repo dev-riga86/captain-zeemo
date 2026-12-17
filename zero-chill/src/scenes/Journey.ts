@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { DPR } from '../layout';
-import { Save } from '../core/save';
+import { Save, fmtTime } from '../core/save';
 import { button, text, C } from '../ui';
 import { unlockAudio, sfx } from '../audio/sfx';
 import { AVATARS } from '../welcome';
@@ -517,7 +517,7 @@ export class JourneyScene extends Phaser.Scene {
     const items: Phaser.GameObjects.GameObject[] = [g, text(this, 0, -ch / 2 + 34 * DPR, 'Level ' + n, 26)];
     const got = Math.max(1, Save.data.levelStars[n] || 1);
     for (let i = 0; i < 3; i++) items.push(this.add.image((i - 1) * 40 * DPR, -18 * DPR, 'art', 'paw_white').setScale(1.0 * DPR / ART_SCALE).setTint(i < got ? 0xd7262e : 0xd8cfc4));
-    items.push(text(this, 0, 22 * DPR, 'Best score ' + (Save.data.levelBest[n] || 0), 15, '#5a3a2a'));
+    items.push(text(this, 0, 22 * DPR, 'Best score ' + (Save.data.levelBest[n] || 0) + (Save.data.levelTime?.[n] ? '   ·   Best time ' + fmtTime(Save.data.levelTime[n]) : ''), 14, '#5a3a2a'));
     const bw = (cw / DPR - 56) / 2, by = ch / 2 - 40 * DPR;
     const cx = w / 2, cy = h / 2;
     let btns: Phaser.GameObjects.Container[] = [];

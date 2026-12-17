@@ -34,6 +34,7 @@ const SFX: Record<string, () => void> = {
   over: () => { [392, 330, 262, 196].forEach((f, i) => tone('triangle', f, f * 0.97, 0.22, 0.1, i * 0.18)); },
   chime: () => { [784, 988, 1175, 1568].forEach((f, i) => tone('sine', f, f * 1.01, 0.35, 0.07, i * 0.09)); tone('triangle', 392, 392, 0.6, 0.05, 0.1); },
   tap: () => tone('sine', 600, 820, 0.05, 0.05),
+  slide: () => { sweep(0.4, 0.3, 0, 2400, 600, 'bandpass', 1); tone('triangle', 520, 300, 0.2, 0.05); },
 };
 export function sfx(n: string) { SFX[n]?.(); }
 

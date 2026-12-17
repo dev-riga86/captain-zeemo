@@ -2,8 +2,9 @@ import { T, ROWS, FLOOR_Y, mulberry32 } from './tune';
 
 /* Level chunks (hand-made, stitched in seeded random order). Rows are bottom-aligned.
    # floor  = cushion (one-way)  o treat  e random ground enemy  f maybe pigeon
-   B broccoli  V vacuum  S spawn  F goal flag  C hero cape  G big treat */
-interface Chunk { d?: number; rows: string[]; }
+   B broccoli  V vacuum  S spawn  F goal flag  C hero cape  G big treat
+   l low flier (slide under it, or jump over)  L low flier always */
+interface Chunk { d?: number; from?: number; rows: string[]; }
 const CHUNKS: Chunk[] = [
   { d: 0, rows: ['..o..o..o.....', '..............', '..............', '........e.....', '##############', '##############'] },
   { d: 0, rows: ['.....oo.....ooo.', '...........====.', '...====.........', '.............e..', '################', '################'] },
@@ -12,6 +13,9 @@ const CHUNKS: Chunk[] = [
   { d: 1, rows: ['....o....o......', '...===..===.....', '.......B.....B..', '################', '################'] },
   { d: 1, rows: ['......oooo......', '......====......', '................', '###..........###', '###..........###'] },
   { d: 2, rows: ['..........ooo.....', '.........=====....', '....==............', '..V...............', '##################', '##################'] },
+  { d: 1, from: 4, rows: ['..o.o.o.o.o.o.o..', '.................', '.................', '..........L......', '#################', '#################'] },
+  { d: 1, from: 4, rows: ['.....ooo.........', '....=====........', '.................', '.............l...', '#################', '#################'] },
+  { d: 2, from: 4, rows: ['...o.o.o....o.o.o....', '.....................', '.....................', '....L.........L......', '#####################', '#####################'] },
   { d: 2, rows: ['......f.........', '................', '..ooo...........', '..===...........', '.........e......', '######...#######', '######...#######'] },
 ];
 const START: Chunk = { rows: ['............', '............', '..S.........', '############', '############'] };
@@ -22,7 +26,7 @@ export interface Body { x: number; y: number; w: number; h: number; vx: number; 
 export interface Enemy extends Body {
   type: EnemyType; dead: boolean; deadT: number; slowT: number; t: number; face: number;
   hx: number; hy: number; hopT?: number; dir?: number; offT?: number; chasing?: boolean;
-  state?: 'fly' | 'dive' | 'rise'; cool?: number; dvx?: number; dvy?: number; diveT?: number;
+  state?: 'fly' | 'dive' | 'rise' | 'low'; cool?: number; dvx?: number; dvy?: number; diveT?: number;
 }
 export type Mutator = 'none' | 'double' | 'slippery' | 'lowgrav';
 export const MUTATOR_TEXT: Record<Mutator, string> = { none: '', double: 'Treats x2!', slippery: 'Slippery floor!', lowgrav: 'Floaty paws (low gravity)!' };
@@ -41,13 +45,14 @@ function fullRows(ch: Chunk) {
   return { w, rows };
 }
 
-export function makeEnemy(type: EnemyType, c: number, r: number): Enemy {
+export function makeEnemy(type: EnemyType, c: number, r: number, low = false): Enemy {
   const e: Enemy = { type, x: 0, y: 0, w: 30, h: 40, vx: 0, vy: 0, onGround: false, dead: false, deadT: 0, slowT: 0, t: Math.random() * 6, face: -1, hx: 0, hy: 0 };
   if (type === 'broccoli') { e.w = 30; e.h = 40; e.hopT = 0.6 + Math.random(); }
   if (type === 'vacuum') { e.w = 46; e.h = 62; e.dir = -1; e.offT = 0; e.chasing = false; }
   if (type === 'pigeon') { e.w = 34; e.h = 24; e.state = 'fly'; e.cool = 0; }
   e.x = c * T + (T - e.w) / 2;
   e.y = type === 'pigeon' ? r * T + (T - e.h) / 2 : (r + 1) * T - e.h;
+  if (low) { e.state = 'low'; e.y = FLOOR_Y - 22 - e.h; }
   e.hx = e.x; e.hy = e.y;
   return e;
 }
@@ -57,7 +62,7 @@ export function buildLevel(n: number): Level {
   // levels 1-3 keep their tuned length; later levels grow slowly (30 per stage)
   const len = n <= 3 ? 4 + n * 2 : Math.min(10 + Math.floor((n - 3) / 3), 18);
   const maxD = n <= 1 ? 0 : n <= 3 ? 1 : 2;
-  const pool = CHUNKS.filter(c => (c.d ?? 0) <= maxD);
+  const pool = CHUNKS.filter(c => (c.d ?? 0) <= maxD && (c.from ?? 0) <= n);
   const seq: Chunk[] = [START];
   let prev = -1;
   for (let i = 0; i < len; i++) {
@@ -65,6 +70,8 @@ export function buildLevel(n: number): Level {
     do { k = Math.floor(rng() * pool.length); } while (k === prev && pool.length > 1);
     prev = k; seq.push(pool[k]);
   }
+  // Level 4 teaches the slide: a guaranteed low flier early on
+  if (n === 4) seq.splice(2, 0, CHUNKS.find(c => c.from === 4)!);
   seq.push(END);
   const total = seq.reduce((s, c) => s + fullRows(c).w, 0);
   const tiles: string[][] = [];
@@ -92,6 +99,8 @@ export function buildLevel(n: number): Level {
       else if (s === 'e' && X < 16) { /* keep the start calm */ }
       else if (s === 'e') { if (rng() < 0.55 + 0.12 * n) L.enemies.push(makeEnemy(n >= 2 && rng() < 0.35 ? 'vacuum' : 'broccoli', X, r)); }
       else if (s === 'f') { if (rng() < 0.5 + 0.15 * n) L.enemies.push(makeEnemy('pigeon', X, r2)); }
+      else if (s === 'L' && X >= 16) L.enemies.push(makeEnemy('pigeon', X, r, true));
+      else if (s === 'l' && X >= 16) { if (rng() < 0.5 + 0.12 * n) L.enemies.push(makeEnemy('pigeon', X, r, true)); }
       else if (s === 'B') L.enemies.push(makeEnemy('broccoli', X, r));
       else if (s === 'V') L.enemies.push(makeEnemy('vacuum', X, r));
       else if (s === 'S') L.spawn = { x: X * T + 6, y: FLOOR_Y - 40 };

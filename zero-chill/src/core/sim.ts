@@ -2,13 +2,13 @@
 import { T, ROWS, WORLD_H, FLOOR_Y, VIEW_H, TUNE, clamp } from './tune';
 import { buildLevel, Level, Enemy, Body } from './level';
 
-export interface Input { left: boolean; right: boolean; jump: boolean; bark: boolean; jumpPressed: boolean; barkPressed: boolean; }
+export interface Input { left: boolean; right: boolean; jump: boolean; bark: boolean; jumpPressed: boolean; barkPressed: boolean; slide?: boolean; }
 export interface Player extends Body {
   facing: number; coy: number; buf: number; canDouble: boolean; jumping: boolean; springT: number;
   barkCd: number; barkT: number; paws: number; inv: number; cape: boolean; gliding: boolean; heroT: number;
-  idleT: number; sitT: number; skid: boolean; safe: { x: number; y: number }; runT: number; prevBottom: number;
+  idleT: number; sitT: number; skid: boolean; safe: { x: number; y: number }; runT: number; prevBottom: number; slideT: number;
 }
-export type Pose = 'bark' | 'sit' | 'spring' | 'glide' | 'jump' | 'fall' | 'skid' | 'idle' | 'run' | 'stand';
+export type Pose = 'slide' | 'bark' | 'sit' | 'spring' | 'glide' | 'jump' | 'fall' | 'skid' | 'idle' | 'run' | 'stand';
 
 export type SimEvent =
   | { k: 'sfx'; name: string }
@@ -33,7 +33,7 @@ export class Sim {
       x: L.spawn.x, y: L.spawn.y, w: 36, h: 38, vx: 0, vy: 0, facing: 1, onGround: false,
       coy: 0, buf: 0, canDouble: true, jumping: false, springT: 0, barkCd: 0, barkT: 0,
       paws: 3, inv: 0, cape: false, gliding: false, heroT: 0, idleT: 0, sitT: 0, skid: false,
-      safe: { x: L.spawn.x, y: L.spawn.y }, runT: 0, prevBottom: 0,
+      safe: { x: L.spawn.x, y: L.spawn.y }, runT: 0, prevBottom: 0, slideT: 0,
     };
   }
   private ev(e: SimEvent) { this.events.push(e); }
@@ -68,6 +68,7 @@ export class Sim {
 
   pose(): Pose {
     const P = this.P;
+    if (P.slideT > 0) return 'slide';
     if (P.barkT > 0) return 'bark';
     if (P.sitT > 0) return 'sit';
     if (!P.onGround) { if (P.springT > 0) return 'spring'; if (P.gliding) return 'glide'; return P.vy < 0 ? 'jump' : 'fall'; }
@@ -98,12 +99,39 @@ export class Sim {
     if (P.paws <= 0) { this.done = 'over'; this.ev({ k: 'over' }); }
   }
 
+  /** Room above a sliding Zeemo to stand up again? */
+  private roomToStand() {
+    const P = this.P, top = P.y + P.h - TUNE.standH;
+    const r = Math.floor(top / T), l = Math.floor((P.x + 1) / T), rg = Math.floor((P.x + P.w - 2) / T);
+    for (let c = l; c <= rg; c++) if (this.tileAt(c, r) === '#') return false;
+    return true;
+  }
+  private setHeight(h: number) { const P = this.P; P.y += P.h - h; P.h = h; }
+
   private updatePlayer(dt: number, input: Input) {
     const P = this.P, L = this.L;
     const G = L.mutator === 'lowgrav' ? 0.7 : 1;
     const slip = L.mutator === 'slippery' && P.onGround && P.groundTile === '#' ? 0.22 : 1;
     const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    if (dir) {
+    // Slide (#37): start on the ground, ends after slideTime / on jump / when sliding off a ledge
+    if (P.slideT > 0) {
+      P.slideT -= dt;
+      const wantUp = input.jumpPressed || !P.onGround || (P.slideT <= 0 && !input.slide);
+      if (wantUp && this.roomToStand()) { P.slideT = 0; this.setHeight(TUNE.standH); }
+      else if (P.slideT <= 0) P.slideT = 0.05;
+    } else if (input.slide && P.onGround && P.heroT <= 0 && !input.jumpPressed) {
+      P.slideT = TUNE.slideTime; this.setHeight(TUNE.slideH);
+      if (dir) P.facing = dir;
+      P.vx = P.facing * Math.max(Math.abs(P.vx), TUNE.slideSpeed);
+      this.ev({ k: 'sfx', name: 'slide' });
+      this.ev({ k: 'puff', x: P.x + P.w / 2 - P.facing * 14, y: P.y + P.h, color: '#ffffff', n: 6, sp: 90 });
+    }
+    const sliding = P.slideT > 0;
+    if (sliding) {
+      P.skid = false;
+      const v = Math.max(TUNE.slideMin, Math.abs(P.vx) - TUNE.slideFriction * dt);
+      P.vx = Math.sign(P.vx || P.facing) * v;
+    } else if (dir) {
       P.skid = P.onGround && Math.sign(P.vx) === -dir && Math.abs(P.vx) > 140;
       const a = P.onGround ? TUNE.accelGround * slip : TUNE.accelAir;
       P.vx += dir * a * (P.skid ? 1.5 : 1) * dt; P.facing = dir;
@@ -117,9 +145,10 @@ export class Sim {
 
     if (P.onGround) { P.coy = TUNE.coyote; P.canDouble = true; } else P.coy -= dt;
     P.buf = input.jumpPressed ? TUNE.buffer : P.buf - dt;
+    if (sliding) P.buf = 0;
     if (P.buf > 0 && P.coy > 0) {
       P.vy = -TUNE.jumpVel * (G < 1 ? 0.9 : 1); P.coy = 0; P.buf = 0; P.jumping = true; this.ev({ k: 'sfx', name: 'jump' });
-    } else if (input.jumpPressed && P.coy <= 0 && P.canDouble) {
+    } else if (input.jumpPressed && !sliding && P.coy <= 0 && P.canDouble) {
       P.vy = -TUNE.springVel; P.canDouble = false; P.springT = 0.35; P.jumping = true; P.buf = 0; this.ev({ k: 'sfx', name: 'spring' });
       this.ev({ k: 'puff', x: P.x + P.w / 2, y: P.y + P.h, color: '#ffffff', n: 6, sp: 120 });
     }
@@ -207,7 +236,11 @@ export class Sim {
       } else {
         e.cool! -= dt;
         const tx = e.hx + Math.sin(e.t * 0.9) * 110, ty = e.hy + Math.sin(e.t * 3) * 10;
-        if (e.state === 'fly') {
+        if (e.state === 'low') {
+          // low flier: glides back and forth at Zeemo's head height (slide under or jump over)
+          e.x = e.hx + Math.sin(e.t * 0.7) * 90; e.y = e.hy + Math.sin(e.t * 4) * 2;
+          e.face = Math.cos(e.t * 0.7) > 0 ? 1 : -1;
+        } else if (e.state === 'fly') {
           e.face = Math.cos(e.t * 0.9) > 0 ? 1 : -1;
           e.x = tx; e.y = ty;
           const dx = px - (e.x + e.w / 2);
