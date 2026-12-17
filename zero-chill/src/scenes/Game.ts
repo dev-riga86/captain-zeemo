@@ -9,7 +9,7 @@ import { ART_SCALE, RUN_FRAMES, CAPE_FRAMES, PANT_FRAMES, FLAG_FRAMES, PROP_SCAL
 import { PALS } from '../art/draw';
 /** top of the felt baseboard in the G-009 strip (floor top is FLOOR_Y = row 480) */
 const BASE_Y = 448;
-import { FELT, POSE_IDX, CAPE_IDX, IDLE_SEQ, ZS, IDLE_S, CAR_S, VAC_S, HELI_S, PICK_IDX, LR_PROPS, hasFelt } from '../art/felt';
+import { HOUSE_DOOR_X, HOUSE_S, FELT, POSE_IDX, CAPE_IDX, IDLE_SEQ, ZS, IDLE_S, CAR_S, VAC_S, HELI_S, PICK_IDX, LR_PROPS, hasFelt } from '../art/felt';
 import { sfx, unlockAudio, voice } from '../audio/sfx';
 import { FONT } from '../ui';
 import { isPortrait, showRotate, hideRotate } from '../rotate';
@@ -89,7 +89,9 @@ export class GameScene extends Phaser.Scene {
     }
     this.drawTiles();
     // flag, treats, pickups
-    if (L.flag) this.flag = this.add.sprite(L.flag.x, FLOOR_Y, 'art', 'flag_0').setScale(K);
+    if (L.flag) this.flag = this.felt
+      ? this.add.sprite(L.flag.x, FLOOR_Y + 4, FELT.house.key, 0).setOrigin(HOUSE_DOOR_X, FELT.house.oy).setScale(HOUSE_S) // felt dog house: doorway = finish
+      : this.add.sprite(L.flag.x, FLOOR_Y, 'art', 'flag_0').setScale(K);
     const fp = this.felt && this.textures.exists(FELT.pick.key);
     this.treatSprites = L.treats.map(t => fp ? this.add.image(t.x, t.y, FELT.pick.key, PICK_IDX.treat).setScale(0.22).setRotation(-0.12) : this.add.image(t.x, t.y, 'art', 'treat').setScale(K).setRotation(-0.3));
     this.pickupSprites = L.pickups.map(p => {
@@ -162,6 +164,7 @@ export class GameScene extends Phaser.Scene {
     const L = this.sim.L, pal = PALS[L.pal];
     const feltFloor = this.felt && this.textures.exists('g_lr_bg');
     const edges: [number, number][] = [];
+    const feltCush = this.felt && this.textures.exists(FELT.cush.key);
     if (feltFloor) {
       // felt wooden floor (bottom of the G-009 strip, rows 479-575) for every run of floor tiles
       let c = 0;
@@ -200,10 +203,29 @@ export class GameScene extends Phaser.Scene {
             g.fillStyle(0x3c1e14, 0.12); g.fillRect(x, y + 4, T + 0.5, 3);
             if (L.mutator === 'slippery') { g.fillStyle(0xffffff, 0.55); g.fillRect(x + 8, y + 14, 18, 3); g.fillRect(x + 22, y + 22, 10, 2); }
           }
-        } else if (t === '=') this.add.image(x, y, 'art', 'prop_cushion_' + L.pal).setScale(K);
+        } else if (t === '=' && !feltCush) this.add.image(x, y, 'art', 'prop_cushion_' + L.pal).setScale(K);
       }
     }
     if (feltFloor) this.drawPitEdges(g, edges);
+    if (feltCush) this.drawCushions();
+  }
+
+  /** Felt cushions (G-013) for one-way platforms: each run of '=' gets ~1.5-tile cushions in one colour. */
+  private drawCushions() {
+    const L = this.sim.L, tint = L.pal === 'night' ? 0xa4a4d8 : L.pal === 'sunset' ? 0xffe2d0 : 0xffffff;
+    for (let r = 0; r < ROWS; r++) {
+      let c = 0;
+      while (c < L.cols) {
+        if (L.tiles[r][c] !== '=') { c++; continue; }
+        let e = c; while (e < L.cols && L.tiles[r][e] === '=') e++;
+        const wpx = (e - c) * T, n = Math.max(1, Math.round(wpx / 76)), cw = wpx / n, f = Math.floor(hash(r * 97 + c * 13) * 3) % 3;
+        for (let i = 0; i < n; i++) {
+          const sc = (cw + 8) / FELT.cush.w;
+          this.add.image(c * T + cw * (i + 0.5), r * T, FELT.cush.key, f).setOrigin(0.5, FELT.cush.oy).setScale(sc).setTint(tint);
+        }
+        c = e;
+      }
+    }
   }
 
   /** Felt floor ends at a pit: shadow falling into the hole + a stitched cream lip on the floor edge. */
@@ -344,7 +366,12 @@ export class GameScene extends Phaser.Scene {
   private finale() {
     const S = this.sim, P = S.P;
     this.cameras.main.flash(180, 255, 246, 220);
-    if (this.flag) { this.tweens.add({ targets: this.flag, scaleX: K * 1.25, scaleY: K * 1.25, duration: 140, yoyo: true, ease: 'Sine.out' }); this.puff(this.flag.x, FLOOR_Y - 60, 0xffd23f, 16, 220); }
+    if (this.flag) {
+      const fs = this.felt ? HOUSE_S : K;
+      if (this.felt) this.flag.setFrame(1); // pennant up with the paw stamp
+      this.tweens.add({ targets: this.flag, scaleX: fs * 1.15, scaleY: fs * 1.15, duration: 140, yoyo: true, ease: 'Sine.out' });
+      this.puff(this.flag.x + (this.felt ? 30 : 0), FLOOR_Y - (this.felt ? 150 : 60), 0xffd23f, 16, 220);
+    }
     // If Zeemo touched the flag mid-jump, land him on the floor first so the zoomies are on the ground, not in the air.
     const drop = Math.max(0, FLOOR_Y - (P.y + P.h));
     this.zoom.on = true; this.zoom.face = P.facing; let last = 0;
@@ -402,7 +429,7 @@ export class GameScene extends Phaser.Scene {
         sh.setPosition(s.x, s.y).setRotation(s.rotation).setAlpha(0.35 * (0.5 + 0.5 * Math.sin(tm * 5)));
       }
     });
-    if (this.flag) this.flag.setFrame('flag_' + (Math.floor((tm * 5) / (Math.PI * 2) * FLAG_FRAMES) % FLAG_FRAMES));
+    if (this.flag && !this.felt) this.flag.setFrame('flag_' + (Math.floor((tm * 5) / (Math.PI * 2) * FLAG_FRAMES) % FLAG_FRAMES));
     // enemies
     this.lowShadows.length = 0;
     L.enemies.forEach((e, i) => {

@@ -52,19 +52,21 @@ export class JourneyScene extends Phaser.Scene {
     cam.setBounds(0, 0, worldW, worldH);
 
     // ---- back layer: diorama fixed to screen, drifting a little (parallax)
-    this.back = this.add.image(0, 0, portrait ? 'bg_tall' : 'bg_wide').setScrollFactor(0).setDepth(-10);
+    // stage 1 = felt Living Room backdrop (G-011), falls back to the approved diorama
+    const room = this.textures.exists('bg_jlr_wide') && this.textures.exists('bg_jlr_tall');
+    this.back = this.add.image(0, 0, room ? (portrait ? 'bg_jlr_tall' : 'bg_jlr_wide') : (portrait ? 'bg_tall' : 'bg_wide')).setScrollFactor(0).setDepth(-10);
     this.back.setScale(Math.max(w / this.back.width, h / this.back.height) * 1.12);
     this.backBase = { x: w / 2, y: portrait ? h / 2 : h - this.back.displayHeight / 2, range: (portrait ? this.back.displayHeight - h : this.back.displayWidth - w) / 2 };
     this.back.setPosition(this.backBase.x, this.backBase.y);
     this.add.rectangle(0, 0, w, h, 0xffffff, 0.12).setOrigin(0).setScrollFactor(0).setDepth(-9);
-    this.clouds(w, h);
+    if (!room) this.clouds(w, h);
 
     // ---- path + cookies
     this.drawPath();
     this.drawRoomBanner(this.nodes[0], 'Living Room · Levels 1-' + STAGE_LEVELS);
     this.nodes.forEach((nd) => (nd.door ? this.drawDoor(nd) : this.drawCookie(nd)));
     this.drawFront(w, h, worldW, worldH);
-    this.butterflies(worldW, worldH);
+    if (!room) this.butterflies(worldW, worldH);
     this.seeds(w, h);
 
     // ---- Zeemo: sits on the current cookie; runs there if a new level opened
