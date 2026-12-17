@@ -26,7 +26,9 @@ export function loadFelt(load: Phaser.Loader.LoaderPlugin) {
   load.image('g_lr_bg', '/shared/gameplay/livingroom-bg-strip.webp'); // 1298x576, floor top at row 479
   for (const f of Object.values(FELT)) load.spritesheet(f.key, `/shared/gameplay/${f.file}.webp`, { frameWidth: f.w, frameHeight: f.h });
 }
-export const hasFelt = (scene: Phaser.Scene) => scene.textures.exists('g_run');
+/** Felt art is used only if every sheet loaded with the frames we expect (a stale or broken file falls back to the placeholder art). */
+const NEED: Record<string, number> = { g_run: 8, g_poses: 8, g_crun: 8, g_cposes: 8, g_idle: 4, g_heli: 6, g_car: 6, g_vac: 5, g_pick: 4, g_props: 5 };
+export const hasFelt = (scene: Phaser.Scene) => Object.entries(NEED).every(([k, n]) => scene.textures.exists(k) && scene.textures.get(k).frameTotal - 1 >= n);
 /** pickups-4 order */
 export const PICK_IDX = { treat: 0, big: 1, bone: 2, cape: 3 } as const;
 /** livingroom-props-6: window, lamp, frame, shelf, sofa, rug. wall = hung on the wall (parallax with the wallpaper) */

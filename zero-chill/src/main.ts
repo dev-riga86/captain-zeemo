@@ -28,6 +28,14 @@ async function start() {
   (window as any).__zeemo = { game };
   document.getElementById('boot')?.remove();
 }
+// If something breaks, show the error on screen so a tester can screenshot it.
+function showError(msg: string) {
+  let el = document.getElementById('crash');
+  if (!el) { el = document.createElement('div'); el.id = 'crash'; el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:#fff3df;color:#1e2a5a;border:3px solid #1e2a5a;border-radius:12px;padding:8px 10px;font:12px system-ui,sans-serif;white-space:pre-wrap;max-height:40vh;overflow:auto'; document.body.appendChild(el); }
+  el.textContent = 'Oops, something broke. Please screenshot this:\n' + msg.slice(0, 600);
+}
+window.addEventListener('error', e => showError(String(e.message) + (e.error?.stack ? '\n' + e.error.stack : '')));
+window.addEventListener('unhandledrejection', e => showError('Promise: ' + String(e.reason?.stack || e.reason)));
 start();
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

@@ -379,18 +379,18 @@ export class GameScene extends Phaser.Scene {
       if (!vis) return;
       if (e.slowT > 0) { s.setTint(0xb8d4ff); z.setVisible(true); z.setPosition(e.x + e.w / 2 + 10, e.y - 18 - Math.sin(tm * 3) * 4); } else s.clearTint();
       if (e.type === 'pigeon') {
-        if (e.state === 'dive') s.setFrame('pigeon_dive'); else s.setFrame('pigeon_fly_' + (Math.floor((e.t * 18) / (Math.PI * 2) * 4) % 4 + 4) % 4);
+        if (this.felt) { /* felt frame set below */ } else if (e.state === 'dive') s.setFrame('pigeon_dive'); else s.setFrame('pigeon_fly_' + (Math.floor((e.t * 18) / (Math.PI * 2) * 4) % 4 + 4) % 4);
         s.setPosition(e.x + e.w / 2, e.y + e.h / 2); s.setScale((e.face || 1) * K, K);
       } else if (e.type === 'car') {
         const winding = (e.offT ?? 0) > 0;
-        s.setFrame('car_' + (Math.floor((winding ? tm * 10 : e.x / 9)) % 4 + 4) % 4);
+        if (!this.felt) s.setFrame('car_' + (Math.floor((winding ? tm * 10 : e.x / 9)) % 4 + 4) % 4);
         s.setPosition(e.x + e.w / 2, e.y + e.h); s.setScale((e.face === -1 ? -1 : 1) * K, K);
         s.setRotation(winding ? 0 : Math.sin(tm * 25) * 0.03);
       } else if (e.type === 'broccoli') {
         s.setFrame(e.onGround ? 'broc_ground' : 'broc_air'); s.setPosition(e.x + e.w / 2, e.y + e.h); s.setScale(K);
       } else {
         const on = (e.offT ?? 0) <= 0;
-        s.setFrame(on ? 'vac_on_' + (Math.floor(tm * 12 / (Math.PI * 2) * 4) % 4) : 'vac_off');
+        if (!this.felt) s.setFrame(on ? 'vac_on_' + (Math.floor(tm * 12 / (Math.PI * 2) * 4) % 4) : 'vac_off');
         s.setPosition(e.x + e.w / 2, e.y + e.h); s.setScale(((e.face || -1) === 1 ? -1 : 1) * K, K);
         s.setRotation(on && e.chasing ? Math.sin(tm * 30) * 0.02 : 0);
         if (!on) { z.setVisible(true); z.setPosition(e.x + e.w / 2 + 12, e.y - 22 - Math.sin(tm * 3) * 4); }
