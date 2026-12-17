@@ -11,6 +11,7 @@ import { PALS } from '../art/draw';
 const BASE_Y = 448;
 import { HOUSE_DOOR_X, HOUSE_S, FELT, POSE_IDX, CAPE_IDX, IDLE_SEQ, ZS, IDLE_S, CAR_S, VAC_S, HELI_S, PICK_IDX, LR_PROPS, hasFelt } from '../art/felt';
 import { sfx, unlockAudio, voice } from '../audio/sfx';
+import { awardStickers, type StickerDef } from '../core/stickers';
 import { FONT } from '../ui';
 import { isPortrait, showRotate, hideRotate } from '../rotate';
 
@@ -39,6 +40,7 @@ export class GameScene extends Phaser.Scene {
   private woofT = 9;
   private floats: { o: Phaser.GameObjects.Text; life: number }[] = [];
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+  newStickers: StickerDef[] = []; private run = { treats: 0, stomps: 0, cape: false, hit: false };
   runTime = 0; prevTime = 0; speedBonus = 0; private felt = false; private lowShadows: number[] = [];
   private zoom = { on: false, dx: 0, dy: 0, face: 1, falling: false };
   private lastYum = -99;
@@ -52,6 +54,7 @@ export class GameScene extends Phaser.Scene {
     autoCleanUpdates(this);
     this.sim = new Sim(this.level, this.mode, this.seed);
     this.felt = hasFelt(this);
+    this.newStickers = []; this.run = { treats: 0, stomps: 0, cape: false, hit: false }; this.distance = 0; this.speedBonus = 0;
     this.cam = 0; this.time0 = 0; this.paused = false; this.ended = null;
     this.tint = undefined; this.flag = undefined;
     this.bursts = []; this.particles = []; this.rings = []; this.floats = []; this.enemySprites = []; this.treatSprites = []; this.pickupSprites = []; this.zzz = [];
@@ -287,14 +290,14 @@ export class GameScene extends Phaser.Scene {
   private handle(e: any) {
     const S = this.sim;
     switch (e.k) {
-      case 'sfx': sfx(e.name); if (e.name === 'hurt' && S.P.paws > 0) voice(S.P.paws === 1 ? 'uhoh' : 'ooohnooo', 3); break;
+      case 'sfx': if (e.name === 'hurt') this.run.hit = true; sfx(e.name); if (e.name === 'hurt' && S.P.paws > 0) voice(S.P.paws === 1 ? 'uhoh' : 'ooohnooo', 3); break;
       case 'burst': this.burst(e.x, e.y, e.text); break;
       case 'puff': this.puff(e.x, e.y, hex(e.color), e.n, e.sp); break;
       case 'ring': this.rings.push({ x: e.x, y: e.y, t: 0 }); break;
       case 'woof': voice('woof', 2); this.woofT = 0; this.cameras.main.shake(140, 0.004); break;
-      case 'hero': if (e.on) { this.cameras.main.flash(220, 255, 230, 160); voice('herotime', 3); } break;
+      case 'hero': if (e.on) { this.run.cape = true; this.cameras.main.flash(220, 255, 230, 160); voice('herotime', 3); } break;
       case 'float': { const o = this.add.text(e.x, e.y, e.text, { fontFamily: FONT, fontSize: '15px', fontStyle: '700', color: '#b8741a' }).setOrigin(0.5).setDepth(8); this.floats.push({ o, life: 0.5 }); break; }
-      case 'treat': { const i = this.treatSprites.findIndex(s => s.x === e.x && Math.abs((s.getData('y0') ?? s.y) - e.y) < 1); if (i >= 0) { this.treatSprites[i].destroy(); this.treatSprites.splice(i, 1); } this.puff(e.x, e.y, 0xffd23f, 4, 80); if (this.time0 - this.lastYum > 7 && Math.random() < 0.5) { this.lastYum = this.time0; voice('yum'); } break; }
+      case 'treat': { this.run.treats++; const i = this.treatSprites.findIndex(s => s.x === e.x && Math.abs((s.getData('y0') ?? s.y) - e.y) < 1); if (i >= 0) { this.treatSprites[i].destroy(); this.treatSprites.splice(i, 1); } this.puff(e.x, e.y, 0xffd23f, 4, 80); if (this.time0 - this.lastYum > 7 && Math.random() < 0.5) { this.lastYum = this.time0; voice('yum'); } break; }
       case 'pickup': {
         const s = this.pickupSprites.splice(e.i, 1)[0];
         if (s) {
@@ -304,6 +307,7 @@ export class GameScene extends Phaser.Scene {
         }
         break; }
       case 'respawn': this.cam = clamp(S.P.x - this.lay.viewW * 0.35, 0, Math.max(0, S.L.width - this.lay.viewW)); break;
+      case 'stomp': this.run.stomps++; break;
       case 'clear': this.finish('clear'); break;
       case 'over': this.finish('over'); break;
     }
@@ -331,9 +335,15 @@ export class GameScene extends Phaser.Scene {
       if (S.bone) { Save.data.bones ??= {}; Save.data.bones[n] = true; }
     }
     if (S.score > Save.data.best) Save.data.best = S.score;
+    this.stickers(kind);
     Save.write();
     if (kind === 'clear') this.finale();
     else { voice('ooohnooo', 5); this.time.delayedCall(900, () => this.events.emit('ended', kind, S.score)); }
+  }
+
+  private stickers(kind: 'clear' | 'over') {
+    const S = this.sim, r = this.run;
+    this.newStickers = awardStickers({ mode: S.L.mode, level: S.L.n, clear: kind === 'clear', paws: S.P.paws, bone: !!S.bone, cape: r.cape, treats: r.treats, stomps: r.stomps, speedBonus: this.speedBonus, distance: this.distance, hit: r.hit });
   }
 
   /** Results for Daily Zoomies, Endless Run and Zero Chill Mode. */
@@ -357,6 +367,7 @@ export class GameScene extends Phaser.Scene {
       D.hardBest[n] = Math.max(D.hardBest[n] || 0, S.score);
     }
     if (S.score > D.best) D.best = S.score;
+    this.stickers(kind);
     Save.write();
     if (kind === 'clear') this.finale();
     else { voice('ooohnooo', 5); this.time.delayedCall(900, () => this.events.emit('ended', kind, S.score)); }

@@ -8,6 +8,7 @@ import { FELT, IDLE_SEQ, hasFelt } from '../art/felt';
 import { button, text, outlined, C } from '../ui';
 import { voice, chimeStep, tick as sfxTick } from '../audio/sfx';
 import type { GameScene } from './Game';
+import type { StickerDef } from '../core/stickers';
 
 const QUIPS = ['Strategic. Retreat.', 'That was a test.', 'All part of the plan.', 'I meant to do that.', 'The floor started it.', 'Tactical nap. Brb.'];
 const WIN_QUIPS = ['Another day. Another victory.', 'House secured. Treats, please.', 'Captain on duty. Always.'];
@@ -144,6 +145,24 @@ export class HudScene extends Phaser.Scene {
   }
 
   private hideOverlay() { this.overlay?.destroy(); this.overlay = undefined; }
+  /** "NEW STICKER!" pop over the results card, one per sticker; it then flies off toward the sticker book. */
+  private stickerToast(list: StickerDef[]) {
+    const s = list.shift(); if (!s || !this.textures.exists('st_' + s.id)) return;
+    const { width: w, height: h } = this.scale, x = w / 2, y = h * 0.34;
+    const glow = this.add.circle(0, 0, 76 * DPR, 0xfff3b0, 1);
+    const im = this.add.image(0, -6 * DPR, 'st_' + s.id).setDisplaySize(120 * DPR, 120 * DPR);
+    const t1 = outlined(this, 0, -84 * DPR, 'NEW STICKER!', 20, '#FFE08A');
+    const t2 = outlined(this, 0, 70 * DPR, s.title, 16, '#FFF3DC');
+    const shade = this.add.rectangle(0, 0, w, h, 0x141a3a, 0.5).setOrigin(0).setDepth(79).setAlpha(0);
+    this.tweens.add({ targets: shade, alpha: 1, duration: 250 });
+    this.time.delayedCall(2300, () => this.tweens.add({ targets: shade, alpha: 0, duration: 400, onComplete: () => shade.destroy() }));
+    const c = this.add.container(x, y, [glow, im, t1, t2]).setDepth(80).setScale(0.2).setAlpha(0);
+    chimeStep(2, 'stamp'); this.confetti(x, y, 14, 0.8);
+    this.tweens.add({ targets: c, scale: 1, alpha: 1, duration: 380, ease: 'Back.out' });
+    this.tweens.add({ targets: glow, scale: 1.12, duration: 500, yoyo: true, repeat: 3, ease: 'Sine.inOut' });
+    this.time.delayedCall(2300, () => this.tweens.add({ targets: c, scale: 0.15, alpha: 0, x: w - 60 * DPR, y: 40 * DPR, duration: 420, ease: 'Cubic.in', onComplete: () => { c.destroy(); this.stickerToast(list); } }));
+  }
+
   private showOverlay(kind: 'paused' | 'clear' | 'over') {
     this.hideOverlay();
     const { width: w, height: h } = this.scale, G = this.game0;
@@ -154,6 +173,7 @@ export class HudScene extends Phaser.Scene {
     card.fillStyle(C.paper, 1); card.fillRoundedRect(px - pw / 2 - 5 * DPR, py - ph / 2 - 5 * DPR, pw + 10 * DPR, ph + 10 * DPR, 24 * DPR);
     card.fillStyle(0xfff3df, 1); card.fillRoundedRect(px - pw / 2, py - ph / 2, pw, ph, 20 * DPR);
     const items: Phaser.GameObjects.GameObject[] = [dim, card];
+    if (kind !== 'paused' && G.newStickers.length) { const list = G.newStickers.slice(); G.newStickers = []; this.time.delayedCall(kind === 'clear' ? 2400 : 900, () => this.stickerToast(list)); }
     const top = py - ph / 2, bw = (pw / DPR - 60) / 2, by = py + ph / 2 - 40 * DPR;
     const z = this.add.sprite(px, top + 178 * DPR * (ph / (300 * DPR)), 'art', 'z_idle_0').setScale(1.6 * DPR / ART_SCALE);
     const felt = hasFelt(this);

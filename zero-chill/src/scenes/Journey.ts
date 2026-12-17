@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { STICKERS, stickerCount } from '../core/stickers';
 import { autoCleanUpdates } from './cleanup';
 import { DPR } from '../layout';
 import { Save, fmtTime, dayKey, liveStreak } from '../core/save';
@@ -505,6 +506,7 @@ export class JourneyScene extends Phaser.Scene {
     const title = text(this, w / 2, (this.portrait ? 74 : 30) * DPR, "Zeemo's Journey", 26, '#FFF3DC');
     title.setStroke('#1E2A5A', 7 * DPR); fix(title);
     this.gearButton(w - 38 * DPR, 34 * DPR);
+    if (this.textures.exists('st_first')) this.stickerButton(w - 92 * DPR, 34 * DPR);
     // Daily Zoomies + Endless Run (#42), open after level 3
     if (Save.data.unlocked >= 4) {
       const st = liveStreak(), bw = 134, gap = 10 * DPR;
@@ -577,6 +579,21 @@ export class JourneyScene extends Phaser.Scene {
   private play(n: number) {
     sfx('tap');
     this.scene.start('Game', { level: n });
+  }
+
+  // ------------------------------------------------------------ sticker book (#42)
+  private stickerButton(x: number, y: number) {
+    const r = 22 * DPR, g = this.add.graphics({ x, y }).setScrollFactor(0).setDepth(20);
+    g.fillStyle(0x0a0f2a, 0.25); g.fillCircle(2 * DPR, 4 * DPR, r);
+    g.fillStyle(C.paper, 1); g.fillCircle(0, 0, r);
+    const n = stickerCount(), shown = STICKERS.find(s => Save.data.stickers?.[s.id]) ?? STICKERS[0];
+    const im = this.add.image(x, y, 'st_' + shown.id).setDisplaySize(r * 1.6, r * 1.6).setScrollFactor(0).setDepth(20);
+    if (!n) im.setAlpha(0.6);
+    const bx = x + r * 0.7, by = y + r * 0.7;
+    this.add.circle(bx, by, 10 * DPR, C.red).setStrokeStyle(2 * DPR, C.paper).setScrollFactor(0).setDepth(20);
+    text(this, bx, by, String(n), 11, '#FFFFFF').setScrollFactor(0).setDepth(20);
+    const z = this.add.zone(x, y, r * 2.4, r * 2.4).setScrollFactor(0).setDepth(21).setInteractive({ useHandCursor: true });
+    z.on('pointerup', () => { if (this.dragDist < 12 * DPR) { sfx('tap'); this.scene.pause(); this.scene.launch('Stickers'); } });
   }
 
   // ------------------------------------------------------------ settings

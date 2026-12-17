@@ -5,6 +5,7 @@ import { HomeScene } from './scenes/Home';
 import { JourneyScene } from './scenes/Journey';
 import { GameScene } from './scenes/Game';
 import { HudScene } from './scenes/Hud';
+import { StickersScene } from './scenes/Stickers';
 
 const size = () => ({ w: Math.round(window.innerWidth * DPR), h: Math.round(window.innerHeight * DPR) });
 
@@ -20,7 +21,7 @@ async function start() {
     input: { activePointers: 4 },
     render: { antialias: true, roundPixels: false },
     fps: { target: 60 },
-    scene: [BootScene, HomeScene, JourneyScene, GameScene, HudScene],
+    scene: [BootScene, HomeScene, JourneyScene, GameScene, HudScene, StickersScene],
   });
   const onResize = () => { const n = size(); game.scale.resize(n.w, n.h); game.scale.setZoom(1 / DPR); };
   window.addEventListener('resize', onResize);
