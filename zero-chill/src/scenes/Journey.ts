@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { autoCleanUpdates } from './cleanup';
 import { DPR } from '../layout';
 import { Save, fmtTime, dayKey, liveStreak } from '../core/save';
 import { button, text, C } from '../ui';
@@ -34,6 +35,7 @@ export class JourneyScene extends Phaser.Scene {
   private running = false;
 
   create() {
+    autoCleanUpdates(this);
     const { width: w, height: h } = this.scale;
     const portrait = (this.portrait = h > w);
     this.running = false; this.vel = 0;

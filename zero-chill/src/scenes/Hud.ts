@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { autoCleanUpdates } from './cleanup';
 import { DPR, computeLayout } from '../layout';
 import { TUNE } from '../core/tune';
 import { Save, fmtTime } from '../core/save';
@@ -29,6 +30,7 @@ export class HudScene extends Phaser.Scene {
   init(data: { banner?: { title: string; sub: string } }) { this.bannerData = data.banner; }
 
   create() {
+    autoCleanUpdates(this);
     this.game0 = this.scene.get('Game') as GameScene;
     this.g = this.add.graphics();
     this.paws = [0, 1, 2].map(() => this.add.image(0, 0, 'art', 'paw_red').setScale(DPR / ART_SCALE));

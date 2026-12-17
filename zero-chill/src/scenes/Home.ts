@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { autoCleanUpdates } from './cleanup';
 import { DPR } from '../layout';
 import { Save, TERMS_V } from '../core/save';
 import { dioramaBackdrop } from '../ui';
@@ -11,6 +12,7 @@ export class HomeScene extends Phaser.Scene {
   constructor() { super('Home'); }
   private leaving = false;
   create() {
+    autoCleanUpdates(this);
     this.leaving = false;
     const { width: w, height: h } = this.scale;
     const portrait = h > w;

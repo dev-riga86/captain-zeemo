@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { autoCleanUpdates } from './cleanup';
 import { T, ROWS, WORLD_H, FLOOR_Y, TUNE, clamp, hash } from '../core/tune';
 import { Sim, Input } from '../core/sim';
 import { MUTATOR_TEXT, Mode } from '../core/level';
@@ -48,6 +49,7 @@ export class GameScene extends Phaser.Scene {
   init(data: { level?: number; mode?: Mode; seed?: number }) { this.level = data.level ?? 1; this.mode = data.mode ?? 'story'; this.seed = data.seed ?? 0; }
 
   create() {
+    autoCleanUpdates(this);
     this.sim = new Sim(this.level, this.mode, this.seed);
     this.felt = hasFelt(this);
     this.cam = 0; this.time0 = 0; this.paused = false; this.ended = null;
