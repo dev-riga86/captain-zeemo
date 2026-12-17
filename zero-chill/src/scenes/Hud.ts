@@ -148,14 +148,14 @@ export class HudScene extends Phaser.Scene {
   /** "NEW STICKER!" pop over the results card, one per sticker; it then flies off toward the sticker book. */
   private stickerToast(list: StickerDef[]) {
     const s = list.shift(); if (!s || !this.textures.exists('st_' + s.id)) return;
-    const { width: w, height: h } = this.scale, x = w / 2, y = h * 0.34;
-    const glow = this.add.circle(0, 0, 76 * DPR, 0xfff3b0, 1);
-    const im = this.add.image(0, -6 * DPR, 'st_' + s.id).setDisplaySize(120 * DPR, 120 * DPR);
-    const t1 = outlined(this, 0, -84 * DPR, 'NEW STICKER!', 20, '#FFE08A');
-    const t2 = outlined(this, 0, 70 * DPR, s.title, 16, '#FFF3DC');
-    const shade = this.add.rectangle(0, 0, w, h, 0x141a3a, 0.5).setOrigin(0).setDepth(79).setAlpha(0);
-    this.tweens.add({ targets: shade, alpha: 1, duration: 250 });
-    this.time.delayedCall(2300, () => this.tweens.add({ targets: shade, alpha: 0, duration: 400, onComplete: () => shade.destroy() }));
+    // beside the results card (right of it) so LEVEL CLEAR, the paws and Zeemo stay visible
+    const { width: w, height: h } = this.scale, pw = Math.min(380 * DPR, w - 40 * DPR), side = (w - pw) / 2;
+    const k = Phaser.Math.Clamp((side - 16 * DPR) / (170 * DPR), 0.55, 1);
+    const x = side > 120 * DPR ? w - side / 2 : w / 2, y = side > 120 * DPR ? h * 0.5 : h * 0.2;
+    const glow = this.add.circle(0, 0, 62 * DPR * k, 0xfff3b0, 1);
+    const im = this.add.image(0, 0, 'st_' + s.id).setDisplaySize(100 * DPR * k, 100 * DPR * k);
+    const t1 = outlined(this, 0, -78 * DPR * k, 'NEW STICKER!', 17 * k, '#FFE08A');
+    const t2 = outlined(this, 0, 74 * DPR * k, s.title, 14 * k, '#FFF3DC');
     const c = this.add.container(x, y, [glow, im, t1, t2]).setDepth(80).setScale(0.2).setAlpha(0);
     chimeStep(2, 'stamp'); this.confetti(x, y, 14, 0.8);
     this.tweens.add({ targets: c, scale: 1, alpha: 1, duration: 380, ease: 'Back.out' });
