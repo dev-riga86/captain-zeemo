@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { DPR } from '../layout';
-import { Save, fmtTime } from '../core/save';
+import { Save, fmtTime, dayKey, liveStreak } from '../core/save';
 import { button, text, C } from '../ui';
 import { unlockAudio, sfx } from '../audio/sfx';
 import { AVATARS } from '../welcome';
@@ -477,6 +477,15 @@ export class JourneyScene extends Phaser.Scene {
     const title = text(this, w / 2, (this.portrait ? 74 : 30) * DPR, "Zeemo's Journey", 26, '#FFF3DC');
     title.setStroke('#1E2A5A', 7 * DPR); fix(title);
     this.gearButton(w - 38 * DPR, 34 * DPR);
+    // Daily Zoomies + Endless Run (#42), open after level 3
+    if (Save.data.unlocked >= 4) {
+      const st = liveStreak(), bw = 134, gap = 10 * DPR;
+      const y = this.portrait ? 122 * DPR : 70 * DPR;
+      const xs = this.portrait ? [w / 2 - (bw * DPR + gap) / 2, w / 2 + (bw * DPR + gap) / 2] : [16 * DPR + bw * DPR / 2, 16 * DPR + bw * DPR * 1.5 + gap];
+      const b1 = button(this, xs[0], y, bw, 34, 'Daily Zoomies' + (st ? ' · ' + st : ''), () => { sfx('tap'); this.scene.start('Game', { level: 1, mode: 'daily', seed: dayKey() }); });
+      const b2 = button(this, xs[1], y, bw, 34, 'Endless Run', () => { sfx('tap'); this.scene.start('Game', { level: 1, mode: 'endless', seed: dayKey() }); }, 0xb9e2c8);
+      [b1, b2].forEach((b) => { b.setScrollFactor(0).setDepth(20); b.list.forEach((o: any) => o.setScrollFactor?.(0)); });
+    }
     const hint = fix(text(this, w / 2, h - 16 * DPR, 'Swipe to explore', 12, '#21473a'));
     this.tweens.add({ targets: hint, alpha: 0, delay: 3500, duration: 800 });
   }
@@ -508,7 +517,7 @@ export class JourneyScene extends Phaser.Scene {
     sfx('tap');
     const { width: w, height: h } = this.scale;
     const dim = this.add.rectangle(0, 0, w, h, 0x141a3a, 0.5).setOrigin(0).setInteractive();
-    const cw = Math.min(300 * DPR, w - 40 * DPR), ch = 230 * DPR;
+    const cw = Math.min(300 * DPR, w - 40 * DPR), ch = Math.min(286 * DPR, h - 24 * DPR);
     const g = this.add.graphics();
     g.fillStyle(0x0a0f2a, 0.28); g.fillRoundedRect(-cw / 2 + 3 * DPR, -ch / 2 + 6 * DPR, cw, ch, 22 * DPR);
     g.fillStyle(0xffffff, 1); g.fillRoundedRect(-cw / 2 - 5 * DPR, -ch / 2 - 5 * DPR, cw + 10 * DPR, ch + 10 * DPR, 26 * DPR);
@@ -516,8 +525,10 @@ export class JourneyScene extends Phaser.Scene {
     g.lineStyle(1.5 * DPR, 0xe3c9a2, 1); g.strokeRoundedRect(-cw / 2 + 8 * DPR, -ch / 2 + 8 * DPR, cw - 16 * DPR, ch - 16 * DPR, 16 * DPR);
     const items: Phaser.GameObjects.GameObject[] = [g, text(this, 0, -ch / 2 + 34 * DPR, 'Level ' + n, 26)];
     const got = Math.max(1, Save.data.levelStars[n] || 1);
-    for (let i = 0; i < 3; i++) items.push(this.add.image((i - 1) * 40 * DPR, -18 * DPR, 'art', 'paw_white').setScale(1.0 * DPR / ART_SCALE).setTint(i < got ? 0xd7262e : 0xd8cfc4));
-    items.push(text(this, 0, 22 * DPR, 'Best score ' + (Save.data.levelBest[n] || 0) + (Save.data.levelTime?.[n] ? '   ·   Best time ' + fmtTime(Save.data.levelTime[n]) : ''), 14, '#5a3a2a'));
+    for (let i = 0; i < 3; i++) items.push(this.add.image((i - 1) * 40 * DPR, -44 * DPR, 'art', 'paw_white').setScale(1.0 * DPR / ART_SCALE).setTint(i < got ? 0xd7262e : 0xd8cfc4));
+    const bone = Save.data.bones?.[n], hs = Save.data.hardStars?.[n] || 0;
+    items.push(text(this, 0, 20 * DPR, (bone ? 'Golden bone found!' : 'Golden bone: still hidden') + (hs ? '   ·   Zero Chill Mode ' + hs + '/3' : ''), 12, bone ? '#b8860b' : '#8a7a6a'));
+    items.push(text(this, 0, -6 * DPR, 'Best score ' + (Save.data.levelBest[n] || 0) + (Save.data.levelTime?.[n] ? '   ·   Best time ' + fmtTime(Save.data.levelTime[n]) : ''), 14, '#5a3a2a'));
     const bw = (cw / DPR - 56) / 2, by = ch / 2 - 40 * DPR;
     const cx = w / 2, cy = h / 2;
     let btns: Phaser.GameObjects.Container[] = [];
@@ -525,6 +536,7 @@ export class JourneyScene extends Phaser.Scene {
     btns = [
       button(this, cx - cw / 4 + 4 * DPR, cy + by, bw, 46, 'Play again', () => { close(); this.goPlay(n); }),
       button(this, cx + cw / 4 - 4 * DPR, cy + by, bw, 46, 'Close', close, 0xffffff),
+      button(this, cx, cy + by - 54 * DPR, cw / DPR - 48, 40, 'Zero Chill Mode', () => { close(); sfx('tap'); this.scene.start('Game', { level: n, mode: 'hard' }); }, 0xf7b9a0),
     ];
     btns.forEach((b) => { b.setScrollFactor(0).setDepth(42).setAlpha(0); b.list.forEach((o: any) => o.setScrollFactor?.(0)); this.tweens.add({ targets: b, alpha: 1, duration: 220, delay: 80 }); });
     dim.setScrollFactor(0).setDepth(40);

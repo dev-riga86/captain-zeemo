@@ -31,11 +31,13 @@ export interface Enemy extends Body {
 export type Mutator = 'none' | 'double' | 'slippery' | 'lowgrav';
 export const MUTATOR_TEXT: Record<Mutator, string> = { none: '', double: 'Treats x2!', slippery: 'Slippery floor!', lowgrav: 'Floaty paws (low gravity)!' };
 export type Pal = 'day' | 'sunset' | 'night';
+/** story = Journey level n; hard = Zero Chill Mode remix of level n; daily = Daily Zoomies (seed = yyyymmdd); endless = Endless Run */
+export type Mode = 'story' | 'hard' | 'daily' | 'endless';
 
 export interface Level {
   n: number; cols: number; width: number; tiles: string[][];
-  enemies: Enemy[]; treats: { x: number; y: number }[]; pickups: { type: 'cape' | 'big'; x: number; y: number }[];
-  spawn: { x: number; y: number }; flag: { x: number } | null; name: string; pal: Pal; mutator: Mutator; age: number;
+  enemies: Enemy[]; treats: { x: number; y: number }[]; pickups: { type: 'cape' | 'big' | 'bone'; x: number; y: number }[];
+  spawn: { x: number; y: number }; flag: { x: number } | null; name: string; pal: Pal; mutator: Mutator; age: number; mode: Mode; seed: number;
 }
 
 function fullRows(ch: Chunk) {
@@ -57,32 +59,37 @@ export function makeEnemy(type: EnemyType, c: number, r: number, low = false): E
   return e;
 }
 
-export function buildLevel(n: number): Level {
-  const rng = mulberry32(n * 7919 + 13);
+export function buildLevel(n: number, mode: Mode = 'story', seed = 0): Level {
+  const story = mode === 'story' || mode === 'hard';
+  const rng = mulberry32(story ? n * 7919 + 13 : seed * 31 + (mode === 'endless' ? 999 : 7));
   // levels 1-3 keep their tuned length; later levels grow slowly (30 per stage)
-  const len = n <= 3 ? 4 + n * 2 : Math.min(10 + Math.floor((n - 3) / 3), 18);
-  const maxD = n <= 1 ? 0 : n <= 3 ? 1 : 2;
-  const pool = CHUNKS.filter(c => (c.d ?? 0) <= maxD && (c.from ?? 0) <= n);
+  const len = mode === 'endless' ? 60 : mode === 'daily' ? 12 : n <= 3 ? 4 + n * 2 : Math.min(10 + Math.floor((n - 3) / 3), 18);
+  const maxD = !story ? 2 : n <= 1 ? 0 : n <= 3 ? 1 : 2;
+  const nEff = story ? n : 99;
   const seq: Chunk[] = [START];
   let prev = -1;
   for (let i = 0; i < len; i++) {
+    // Endless ramps up: easy pieces first, everything after ~10 pieces
+    const dCap = mode === 'endless' ? (i < 4 ? 0 : i < 10 ? 1 : 2) : maxD;
+    const pool = CHUNKS.filter(c => (c.d ?? 0) <= dCap && (c.from ?? 0) <= nEff);
     let k: number;
     do { k = Math.floor(rng() * pool.length); } while (k === prev && pool.length > 1);
     prev = k; seq.push(pool[k]);
   }
   // Level 4 teaches the slide: a guaranteed low flier early on
-  if (n === 4) seq.splice(2, 0, CHUNKS.find(c => c.from === 4)!);
+  if (story && n === 4) seq.splice(2, 0, CHUNKS.find(c => c.from === 4)!);
   seq.push(END);
+  const hard = mode === 'hard', nE = story ? n : mode === 'endless' ? 6 : 8; // enemy density level
   const total = seq.reduce((s, c) => s + fullRows(c).w, 0);
   const tiles: string[][] = [];
   for (let r = 0; r < ROWS; r++) tiles.push(new Array(total).fill('.'));
   const L: Level = {
     n, cols: total, width: total * T, tiles, enemies: [], treats: [], pickups: [],
     spawn: { x: 2 * T, y: FLOOR_Y - 40 }, flag: null,
-    name: 'Level ' + n,
-    pal: (['day', 'sunset', 'night'] as Pal[])[(n - 1) % 3],
-    mutator: n === 1 ? 'none' : n === 2 ? 'double' : n === 3 ? 'slippery' : (['double', 'slippery', 'lowgrav', 'none'] as Mutator[])[Math.floor(rng() * 4)],
-    age: 0,
+    name: mode === 'daily' ? 'Daily Zoomies' : mode === 'endless' ? 'Endless Run' : hard ? 'Zero Chill Mode · Level ' + n : 'Level ' + n,
+    pal: (['day', 'sunset', 'night'] as Pal[])[((story ? n : seed) - 1 + 300) % 3],
+    mutator: mode === 'endless' ? 'none' : !story ? (['double', 'slippery', 'lowgrav', 'none'] as Mutator[])[Math.floor(rng() * 4)] : n === 1 ? 'none' : n === 2 ? 'double' : n === 3 ? 'slippery' : (['double', 'slippery', 'lowgrav', 'none'] as Mutator[])[Math.floor(rng() * 4)],
+    age: 0, mode, seed,
   };
   const midChunk = Math.floor(seq.length / 2);
   const capeChunk = Math.max(2, Math.floor(seq.length * 0.35));
@@ -95,20 +102,22 @@ export function buildLevel(n: number): Level {
       const r2 = r < 9 && '=ofCG'.includes(s) ? Math.min(8, r + dy) : r;
       if (s === '#') tiles[r][X] = '#';
       else if (s === '=') tiles[r2][X] = '=';
-      else if (s === 'o') { if (rng() < 0.88) L.treats.push({ x: X * T + T / 2, y: r2 * T + T / 2 }); }
+      else if (s === 'o') { if (rng() < (hard ? 0.6 : 0.88)) L.treats.push({ x: X * T + T / 2, y: r2 * T + T / 2 }); }
       else if (s === 'e' && X < 16) { /* keep the start calm */ }
-      else if (s === 'e') { if (rng() < 0.55 + 0.12 * n) L.enemies.push(makeEnemy(n >= 2 && rng() < 0.35 ? 'vacuum' : 'broccoli', X, r)); }
-      else if (s === 'f') { if (rng() < 0.5 + 0.15 * n) L.enemies.push(makeEnemy('pigeon', X, r2)); }
+      else if (s === 'e') { if (hard || rng() < 0.55 + 0.12 * nE) L.enemies.push(makeEnemy(nE >= 2 && rng() < (hard ? 0.5 : 0.35) ? 'vacuum' : 'broccoli', X, r)); }
+      else if (s === 'f') { if (hard || rng() < 0.5 + 0.15 * nE) L.enemies.push(makeEnemy('pigeon', X, r2)); }
       else if (s === 'L' && X >= 16) L.enemies.push(makeEnemy('pigeon', X, r, true));
-      else if (s === 'l' && X >= 16) { if (rng() < 0.5 + 0.12 * n) L.enemies.push(makeEnemy('pigeon', X, r, true)); }
+      else if (s === 'l' && X >= 16) { if (hard || rng() < 0.5 + 0.12 * nE) L.enemies.push(makeEnemy('pigeon', X, r, true)); }
       else if (s === 'B') L.enemies.push(makeEnemy('broccoli', X, r));
       else if (s === 'V') L.enemies.push(makeEnemy('vacuum', X, r));
       else if (s === 'S') L.spawn = { x: X * T + 6, y: FLOOR_Y - 40 };
       else if (s === 'F') L.flag = { x: X * T + T / 2 };
     }
-    if (ci === midChunk) L.pickups.push({ type: 'big', x: (x0 + 3) * T + T / 2, y: 6 * T + T / 2 });
+    if (mode === 'endless' ? ci % 15 === 7 : ci === midChunk && !hard) L.pickups.push({ type: 'big', x: (x0 + 3) * T + T / 2, y: 6 * T + T / 2 });
+    // Golden bone (#42): one hidden collectible per story level, very high up near the end
+    if (mode === 'story' && ci === seq.length - 3) L.pickups.push({ type: 'bone', x: (x0 + Math.min(w - 3, 6)) * T + T / 2, y: 4 * T + 10 });
     // Hero Cape: hidden once per level, high up (needs the spring double jump)
-    if (ci === capeChunk) L.pickups.push({ type: 'cape', x: (x0 + Math.min(w - 2, 4)) * T + T / 2, y: 5 * T + 8 });
+    if (mode === 'endless' ? ci % 20 === 12 : ci === capeChunk) L.pickups.push({ type: 'cape', x: (x0 + Math.min(w - 2, 4)) * T + T / 2, y: 5 * T + 8 });
     x0 += w;
   });
   return L;

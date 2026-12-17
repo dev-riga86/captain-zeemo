@@ -161,12 +161,18 @@ export class HudScene extends Phaser.Scene {
       items.push(button(this, px - pw / 2 + 20 * DPR + (bw * DPR) / 2, by, bw, 48, 'Resume', () => G.togglePause()));
       items.push(button(this, px + pw / 2 - 20 * DPR - (bw * DPR) / 2, by, bw, 48, 'Journey', toJourney, C.paper));
     } else {
-      const win = kind === 'clear', n = G.sim.L.n;
+      const win = kind === 'clear', n = G.sim.L.n, L = G.sim.L, mode = L.mode, D = Save.data;
+      const modeBest = mode === 'story' ? D.levelBest[n] || 0 : mode === 'hard' ? D.hardBest?.[n] || 0 : mode === 'daily' ? D.dailyBest?.[L.seed] || 0 : D.best;
+      const head = mode === 'endless' ? (win ? 'YOU MADE IT!' : 'RUN OVER!') : mode === 'daily' ? (win ? 'DAILY DONE!' : 'SO CLOSE!') : win ? 'LEVEL CLEAR!' : 'GAME OVER';
       const quip = (win ? WIN_QUIPS : QUIPS)[Math.floor(Math.random() * (win ? WIN_QUIPS.length : QUIPS.length))];
-      items.push(text(this, px, top + 40 * DPR, win ? 'LEVEL CLEAR!' : 'GAME OVER', 30, win ? '#2a7de1' : '#d7262e'));
+      items.push(text(this, px, top + 40 * DPR, head, 30, win || mode === 'endless' ? '#2a7de1' : '#d7262e'));
       items.push(text(this, px, top + 78 * DPR, '"' + quip + '"', 16, '#5a3a2a'), z);
-      const scoreT = text(this, px, by - 46 * DPR, 'Score 0   ·   Best ' + Save.data.best, 15);
+      const scoreT = text(this, px, by - 46 * DPR, 'Score 0   ·   Best ' + modeBest, 15);
       items.push(scoreT);
+      const modeLine = mode === 'endless' ? 'Distance ' + G.distance + ' m   ·   Best ' + (D.endlessBest || 0) + ' m'
+        : mode === 'daily' ? (win ? 'Daily streak: ' + (D.dailyStreak || 1) + (D.dailyStreak === 1 ? ' day' : ' days') + '   ·   new level tomorrow!' : 'Try again, it is the same level all day')
+        : mode === 'hard' ? 'Zero Chill Mode   ·   Time ' + fmtTime(G.runTime) : '';
+      if (modeLine && !win) items.push(text(this, px, by - 70 * DPR, modeLine, 13, '#5a3a2a'));
       if (win) {
         // 3 paw slots; earned paws stamp in one by one, then the score counts up
         const earned = Math.max(1, G.sim.P.paws), py0 = top + 112 * DPR * (ph / (300 * DPR));
@@ -183,10 +189,10 @@ export class HudScene extends Phaser.Scene {
             } });
           });
         }
-        const bt = Save.data.levelTime?.[n] || G.runTime, newT = !G.prevTime || G.runTime < G.prevTime;
-        const timeT = text(this, px, by - 70 * DPR, 'Time ' + fmtTime(G.runTime) + '   ·   Best ' + fmtTime(bt) + (G.speedBonus ? '   ·   +' + G.speedBonus + ' speed' : ''), 13, '#5a3a2a');
+        const bt = Save.data.levelTime?.[n] || G.runTime, newT = mode === 'story' && (!G.prevTime || G.runTime < G.prevTime);
+        const timeT = text(this, px, by - 70 * DPR, modeLine || 'Time ' + fmtTime(G.runTime) + '   ·   Best ' + fmtTime(bt) + (G.speedBonus ? '   ·   +' + G.speedBonus + ' speed' : ''), 13, '#5a3a2a');
         items.push(timeT);
-        const total = G.sim.score, best = Save.data.best, isNew = total > G.prevBest;
+        const total = G.sim.score, best = Math.max(modeBest, total), isNew = total > G.prevBest;
         const c = { v: 0 }; let lastTick = 0;
         this.tweens.add({ targets: c, v: total, delay: 450 + earned * 380, duration: 900, ease: 'Cubic.out', onUpdate: () => {
           scoreT.setText('Score ' + Math.round(c.v) + '   ·   Best ' + best);
@@ -195,9 +201,10 @@ export class HudScene extends Phaser.Scene {
           if (isNew) { const nb = outlined(this, px + pw / 2 - 46 * DPR, top + 14 * DPR, 'NEW BEST!', 14, '#FFE08A').setAngle(10).setScale(0.3); this.overlay?.add(nb); this.tweens.add({ targets: nb, scale: 1, duration: 300, ease: 'Back.out' }); }
           if (newT && G.prevTime) { const nt = outlined(this, px - pw / 2 + 58 * DPR, top + 14 * DPR, 'NEW BEST TIME!', 13, '#B9E2C8').setAngle(-10).setScale(0.3); this.overlay?.add(nt); this.tweens.add({ targets: nt, scale: 1, duration: 300, ease: 'Back.out', delay: 150 }); }
         } });
-      } else scoreT.setText('Score ' + G.sim.score + '   ·   Best ' + Save.data.best);
-      const again = () => { this.scene.stop(); G.scene.restart({ level: win ? n + 1 : n }); };
-      items.push(button(this, px - pw / 2 + 20 * DPR + (bw * DPR) / 2, by, bw, 48, win ? 'Next level' : 'Play again', again));
+      } else scoreT.setText('Score ' + G.sim.score + '   ·   Best ' + Math.max(modeBest, G.sim.score));
+      const next = win && mode === 'story';
+      const again = () => { this.scene.stop(); G.scene.restart({ level: next ? n + 1 : n, mode, seed: L.seed }); };
+      items.push(button(this, px - pw / 2 + 20 * DPR + (bw * DPR) / 2, by, bw, 48, next ? 'Next level' : 'Play again', again));
       items.push(button(this, px + pw / 2 - 20 * DPR - (bw * DPR) / 2, by, bw, 48, 'Journey', toJourney, C.paper));
     }
     this.overlay = this.add.container(0, 0, items);
@@ -210,7 +217,7 @@ export class HudScene extends Phaser.Scene {
     this.fpsText.setText(Math.round(this.fps) + ' fps');
     this.paws.forEach((p, i) => p.setFrame(i < P.paws ? 'paw_red' : 'paw_empty'));
     this.score.setText(String(G.sim.score));
-    if (!G.ended) this.clock.setText(fmtTime(G.sim.L.age));
+    if (!G.ended) this.clock.setText(G.sim.L.mode === 'endless' ? Math.max(0, Math.round((P.x - G.sim.L.spawn.x) / 48)) + ' m' : fmtTime(G.sim.L.age));
 
     if (this.banner) { this.bannerT -= dt; this.banner.setAlpha(Math.min(1, this.bannerT / 0.4)); if (this.bannerT <= 0) { this.banner.destroy(); this.banner = undefined; } }
     // on-screen controls

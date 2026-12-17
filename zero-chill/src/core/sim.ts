@@ -1,6 +1,6 @@
 // Pure game simulation (no Phaser): ported from the feel prototype so the feel stays identical.
 import { T, ROWS, WORLD_H, FLOOR_Y, VIEW_H, TUNE, clamp } from './tune';
-import { buildLevel, Level, Enemy, Body } from './level';
+import { buildLevel, Level, Enemy, Body, Mode } from './level';
 
 export interface Input { left: boolean; right: boolean; jump: boolean; bark: boolean; jumpPressed: boolean; barkPressed: boolean; slide?: boolean; }
 export interface Player extends Body {
@@ -24,10 +24,10 @@ export type SimEvent =
   | { k: 'clear' } | { k: 'over' };
 
 export class Sim {
-  L: Level; P: Player; score = 0; done: null | 'clear' | 'over' = null;
+  L: Level; P: Player; score = 0; done: null | 'clear' | 'over' = null; bone = false;
   events: SimEvent[] = [];
-  constructor(n: number) {
-    this.L = buildLevel(n);
+  constructor(n: number, mode: Mode = 'story', seed = 0) {
+    this.L = buildLevel(n, mode, seed);
     const L = this.L;
     this.P = {
       x: L.spawn.x, y: L.spawn.y, w: 36, h: 38, vx: 0, vy: 0, facing: 1, onGround: false,
@@ -203,7 +203,7 @@ export class Sim {
       if (e.dead) { e.deadT -= dt; continue; }
       if (Math.abs(e.x - (cam + viewW / 2)) > viewW + 300) continue;
       if (L.age < TUNE.enemyGrace) continue;
-      const sp = e.slowT > 0 ? TUNE.barkSlow : 1;
+      const sp = (e.slowT > 0 ? TUNE.barkSlow : 1) * (L.mode === 'hard' ? 1.25 : 1);
       e.slowT -= dt; e.t += dt * sp;
       if (e.type === 'broccoli') {
         e.vy += TUNE.gravity * 0.8 * G * dt * sp;
@@ -303,7 +303,8 @@ export class Sim {
       const p = L.pickups[i];
       if (Math.abs(p.x - (P.x + P.w / 2)) < 34 && Math.abs(p.y - (P.y + P.h / 2)) < 38) {
         L.pickups.splice(i, 1); this.ev({ k: 'pickup', i });
-        if (p.type === 'cape') { P.cape = true; P.heroT = TUNE.heroTime; this.ev({ k: 'hero', on: true }); this.ev({ k: 'sfx', name: 'cape' }); this.ev({ k: 'burst', x: p.x, y: p.y - 30, text: 'HERO MODE!', color: '#e3262f' }); }
+        if (p.type === 'bone') { this.bone = true; this.score += 250; this.ev({ k: 'sfx', name: 'chime' }); this.ev({ k: 'burst', x: p.x, y: p.y - 30, text: 'GOLDEN BONE!', color: '#e0a800' }); this.ev({ k: 'puff', x: p.x, y: p.y, color: '#ffd23f', n: 14, sp: 180 }); }
+        else if (p.type === 'cape') { P.cape = true; P.heroT = TUNE.heroTime; this.ev({ k: 'hero', on: true }); this.ev({ k: 'sfx', name: 'cape' }); this.ev({ k: 'burst', x: p.x, y: p.y - 30, text: 'HERO MODE!', color: '#e3262f' }); }
         else { P.paws = Math.min(3, P.paws + 1); this.score += 100; this.ev({ k: 'sfx', name: 'big' }); this.ev({ k: 'burst', x: p.x, y: p.y - 30, text: 'YUM!', color: '#e08a00' }); }
       }
     }

@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
 import { T, ROWS, WORLD_H, FLOOR_Y, TUNE, clamp, hash } from '../core/tune';
 import { Sim, Input } from '../core/sim';
-import { MUTATOR_TEXT } from '../core/level';
-import { Save } from '../core/save';
+import { MUTATOR_TEXT, Mode } from '../core/level';
+import { Save, dayKey, yesterdayKey } from '../core/save';
 import { computeLayout, Layout } from '../layout';
 import { ART_SCALE, RUN_FRAMES, CAPE_FRAMES, PANT_FRAMES, FLAG_FRAMES, PROP_SCALE } from '../art/atlas';
 import { PALS } from '../art/draw';
@@ -41,10 +41,11 @@ export class GameScene extends Phaser.Scene {
   prevBest = 0;
 
   constructor() { super('Game'); }
-  init(data: { level?: number }) { this.level = data.level ?? 1; }
+  mode: Mode = 'story'; seed = 0;
+  init(data: { level?: number; mode?: Mode; seed?: number }) { this.level = data.level ?? 1; this.mode = data.mode ?? 'story'; this.seed = data.seed ?? 0; }
 
   create() {
-    this.sim = new Sim(this.level);
+    this.sim = new Sim(this.level, this.mode, this.seed);
     this.cam = 0; this.time0 = 0; this.paused = false; this.ended = null;
     this.tint = undefined; this.flag = undefined;
     this.bursts = []; this.particles = []; this.rings = []; this.floats = []; this.enemySprites = []; this.treatSprites = []; this.pickupSprites = []; this.zzz = [];
@@ -67,7 +68,8 @@ export class GameScene extends Phaser.Scene {
     // flag, treats, pickups
     if (L.flag) this.flag = this.add.sprite(L.flag.x, FLOOR_Y, 'art', 'flag_0').setScale(K);
     this.treatSprites = L.treats.map(t => this.add.image(t.x, t.y, 'art', 'treat').setScale(K).setRotation(-0.3));
-    this.pickupSprites = L.pickups.map(p => this.add.image(p.x, p.y, 'art', p.type === 'cape' ? 'cape' : 'treat_big').setScale(K));
+    this.pickupSprites = L.pickups.map(p => { const im = this.add.image(p.x, p.y, 'art', p.type === 'cape' ? 'cape' : 'treat_big').setScale(K);
+      if (p.type === 'bone') { im.setTint(0xffd23f).setScale(K * 1.15); if (Save.data.bones?.[L.n]) im.setAlpha(0.45); } return im; });
     // enemies
     for (const e of L.enemies) {
       const s = this.add.sprite(0, 0, 'art', e.type === 'pigeon' ? 'pigeon_fly_0' : e.type === 'broccoli' ? 'broc_ground' : 'vac_on_0').setScale(K);
@@ -92,7 +94,8 @@ export class GameScene extends Phaser.Scene {
 
     this.scale.on('resize', this.applyLayout, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.applyLayout, this));
-    this.scene.launch('Hud', { banner: { title: 'Level ' + L.n, sub: L.n === 4 ? 'NEW: tap SLIDE to slip under low fliers!' : MUTATOR_TEXT[L.mutator] } });
+    const sub = L.mode === 'endless' ? 'Run as far as you can!' : L.mode === 'hard' ? 'Faster enemies, fewer treats. Good luck!' : L.mode === 'story' && L.n === 4 ? 'NEW: tap SLIDE to slip under low fliers!' : MUTATOR_TEXT[L.mutator];
+    this.scene.launch('Hud', { banner: { title: L.name, sub } });
     this.scene.bringToTop('Hud');
     this.zoom = { on: false, dx: 0, dy: 0, face: 1, falling: false }; this.lastYum = -99;
     this.time.delayedCall(700, () => voice('letsgo'));
@@ -210,9 +213,11 @@ export class GameScene extends Phaser.Scene {
 
   private finish(kind: 'clear' | 'over') {
     this.ended = kind; const S = this.sim, n = S.L.n;
-    this.prevBest = Math.max(Save.data.levelBest[n] || 0);
-    this.prevTime = Save.data.levelTime?.[n] || 0;
+    const D = Save.data, mode = S.L.mode;
+    this.prevBest = mode === 'story' ? D.levelBest[n] || 0 : mode === 'hard' ? D.hardBest?.[n] || 0 : mode === 'daily' ? D.dailyBest?.[S.L.seed] || 0 : D.endlessBest || 0;
+    this.prevTime = mode === 'story' ? D.levelTime?.[n] || 0 : 0;
     sfx(kind);
+    if (mode !== 'story') return this.finishMode(kind);
     if (kind === 'clear') {
       // Stopwatch (#39): best time per level + speed bonus for beating par
       this.runTime = S.L.age;
@@ -225,8 +230,35 @@ export class GameScene extends Phaser.Scene {
       Save.data.levelBest[n] = Math.max(Save.data.levelBest[n] || 0, S.score);
       // paw-stars on the Journey map = paws left at the flag (best kept)
       Save.data.levelStars[n] = Math.max(Save.data.levelStars[n] || 0, Math.max(1, S.P.paws));
+      if (S.bone) { Save.data.bones ??= {}; Save.data.bones[n] = true; }
     }
     if (S.score > Save.data.best) Save.data.best = S.score;
+    Save.write();
+    if (kind === 'clear') this.finale();
+    else { voice('ooohnooo', 5); this.time.delayedCall(900, () => this.events.emit('ended', kind, S.score)); }
+  }
+
+  /** Results for Daily Zoomies, Endless Run and Zero Chill Mode. */
+  distance = 0;
+  private finishMode(kind: 'clear' | 'over') {
+    const S = this.sim, L = S.L, D = Save.data, n = L.n;
+    this.runTime = L.age;
+    if (L.mode === 'endless') {
+      this.distance = Math.max(0, Math.round((S.P.x - L.spawn.x) / T));
+      S.score += this.distance;
+      D.endlessBest = Math.max(D.endlessBest || 0, this.distance);
+    } else if (L.mode === 'daily') {
+      D.dailyBest ??= {}; D.dailyBest[L.seed] = Math.max(D.dailyBest[L.seed] || 0, S.score);
+      if (kind === 'clear') {
+        const today = String(dayKey());
+        if (D.dailyLast !== today) { D.dailyStreak = D.dailyLast === String(yesterdayKey()) ? (D.dailyStreak || 0) + 1 : 1; D.dailyLast = today; }
+      }
+    } else if (L.mode === 'hard' && kind === 'clear') {
+      D.hardStars ??= {}; D.hardBest ??= {};
+      D.hardStars[n] = Math.max(D.hardStars[n] || 0, Math.max(1, S.P.paws));
+      D.hardBest[n] = Math.max(D.hardBest[n] || 0, S.score);
+    }
+    if (S.score > D.best) D.best = S.score;
     Save.write();
     if (kind === 'clear') this.finale();
     else { voice('ooohnooo', 5); this.time.delayedCall(900, () => this.events.emit('ended', kind, S.score)); }
